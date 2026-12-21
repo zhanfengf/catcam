@@ -548,6 +548,14 @@ systemctl status catcam --no-pager
 
 ## go2rtc 設定（直播處理流程）
 
+樓上旁邊 RTSP 鏡頭目前只用於 Preview 畫中畫。獨立的
+`go2rtc-sidecam.service` 讀取 CT 114 私有 `/etc/catcam/sidecam.yaml`，只在
+`127.0.0.1:1986` 提供 API，不開 RTSP／WebRTC 監聽。Repository 只保存
+`deploy/go2rtc/go2rtc-sidecam.example.yaml` 模板及 service unit，**不保存 RTSP
+登入資料**；私有檔案權限為 `catcam:catcam`、0600。服務關閉標準輸出／錯誤輸出，
+避免 go2rtc 失敗日誌把來源 URL 寫進 journal。這條串流不啟動 buffer、餵食錄影
+或 streamwatch，不改動兩部餵食機的餵食邏輯。
+
 `deploy/go2rtc/go2rtc.yaml` 及 `deploy/go2rtc/go2rtc.service` 是 CT 114 實際
 運行檔案（`/opt/go2rtc/go2rtc.yaml`、`/etc/systemd/system/go2rtc.service`）的
 repository 副本。go2rtc 本身不是由這個 repo 安裝，而是獨立 binary 及 systemd

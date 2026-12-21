@@ -1,0 +1,21 @@
+[Unit]
+Description=go2rtc (upstairs side camera for CatCam Preview)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=catcam
+WorkingDirectory=/opt/go2rtc
+# This private file contains the RTSP credentials and is never committed.
+ExecStart=/opt/go2rtc/go2rtc -config /etc/catcam/sidecam.yaml
+Environment=TZ=Asia/Hong_Kong
+# go2rtc can include its source URL in error logs; keep RTSP credentials out
+# of journald. The stream is checked through its local API instead.
+StandardOutput=null
+StandardError=null
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

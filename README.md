@@ -42,6 +42,13 @@ Preview 的花生餵食只寫入隔離資料庫，不會叫真機出糧。
 改為 `City_summer.ogg` 製作的 10% 音量 MP3，原檔
 與舊曲均保存在前端 `static/music/`。
 
+Preview 的樓上卡片及樓上放大畫面新增旁邊 RTSP 鏡頭畫中畫；雙鏡頭首頁會同時
+載入樓上主鏡頭、樓下鏡頭及這個小鏡頭。它使用獨立 `go2rtc-sidecam` 服務，
+只提供唯讀直播，不參與餵食、倒數或餵食錄影。RTSP 登入資料只存 CT 114 的
+`/etc/catcam/sidecam.yaml`（`catcam` 擁有、0600），不納入 Git。
+2026-12-22 測試時，鏡頭的 `/stream1` 在 RTSP `PLAY` 後斷線；`/stream2`
+可輸出 1280×720 H.264、15 fps，故 Preview 暫用 `/stream2`。
+
 - [x] 第二部餵食機預定放在房內，供花生上班期間獨立使用；夜間 Roll Roll 與花生都在房內，但 Roll Roll 不需要夜間自動出糧。
 - [x] 花生的餵食機須接入 CatCam，提供獨立直播、錄影、訪客出糧按鈕及餵食動態；現有房外機繼續供 Roll Roll 使用。
 - [x] **選定 PETKIT YumShare Gemini 2 為房內機的 CatCam 擴充目標型號**，原因是共用碗較闊，可能讓兩隻貓同時進食。它的雙糧桶並非兩個獨立碗；無論實際是哪隻貓吃到，房內機出糧在 CatCam **只歸類為花生餵食機出糧**，不據此宣稱花生實際吃下多少，也不記作 Roll Roll 房外機出糧。
@@ -53,6 +60,8 @@ Preview 的花生餵食只寫入隔離資料庫，不會叫真機出糧。
 - [x] 2026-12-21 稍後：新機已出現在同一個 Home Assistant PETKIT 服務內，顯示為「小櫻管家／Yumshare Dual-Hopper With Camera」；API 核對 `sensor.yumshare_dual_hopper_2_device_status=online_ac`、`camera.yumshare_dual_hopper_2=streaming`，另有 1 號及 2 號糧倉各自的 `text.yumshare_dual_hopper_2_manual_feed_hopper_1`／`_2`。先前雲端查詢只見舊機是當時觀察，不再是目前狀態；尚未實測新機直播畫面或實際出糧，CatCam 亦未接入新機。
 - [x] 2026-12-21：Preview 已接入新機唯讀直播；獨立 go2rtc 可讀出 1728×1080 H.264 畫面。模擬 `POST /pets/peanut/feed` 回傳 200，新增花生 `feed_log`／`feed_event` 並開始倒數，Roll Roll 的 `last_fed_at` 前後相同。Home Assistant 唯讀核對花生 `times_dispensed=0`、1 號糧倉手動出糧實體及相機均存在；未對真機送出出糧指令。
 - [x] 2026-12-21 23:02 HKT：正式部署前建立 CT 114 快照 `pre-dualcam-prod-20261221-2302`，另以 SQLite 線上備份 `catcam.db.pre-dualcam-prod-20261221-2302`，完整性檢查為 `ok`。其後部署雙鏡頭前後端及 Caddy；正式版／Preview 身份分別為 `preview_mode=false`／`true`，兩部正式直播畫面已在瀏覽器驗證。部署前後 `feed_log=242`、`feed_event=31`、`wet_food_reservation=3`、`announcement_log=11`；未觸發實機出糧。花生在正式版尚無餵食事件，首次啟動的 5 小時提醒於 23:05 獲 Telegram API 接受，**只表示 CatCam 沒有紀錄，不能推斷花生沒有進食**。
+- [x] 2026-12-22：Preview 樓上新增旁邊鏡頭畫中畫；桌面及 390px 手機寬度檢查雙鏡頭首頁與樓上單鏡頭畫面，三條直播都成功顯示影像，小鏡頭沒有遮住餵貓掣。小鏡頭在線時不加文字，停用服務時只顯示「離線」；兩部主鏡頭仍有影像，服務恢復後小鏡頭重新顯示。正式版前端尚未加入。
+- [ ] 驗收實際 iPhone Safari 的三串流播放及效能後，再決定是否部署旁邊鏡頭到正式版。
 - [ ] 設計兩部機各自的訪客規則、Cooldown、餵食紀錄與錄影來源；處理朝早房門未開時 Roll Roll 暫時去不到房外機的情況，避免網站記錄了出糧但貓未能即時吃到。
 
 ## 製作原因

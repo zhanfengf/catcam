@@ -1,0 +1,14 @@
+# Copy to /etc/catcam/sidecam.yaml on CT 114; owner catcam, mode 0600.
+# URL-encode reserved characters in the RTSP username/password when needed.
+# Never commit the filled-in file or expose the go2rtc management API publicly.
+api:
+  listen: "127.0.0.1:1986"
+
+rtsp:
+  listen: ""
+
+webrtc:
+  listen: ""
+
+streams:
+  sidecam: rtsp://USERNAME:PASSWORD@CAMERA_IP:554/stream2

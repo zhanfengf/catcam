@@ -74,6 +74,14 @@ http://cat-preview.kelvinp.work {
 		rewrite * /api{path}
 		reverse_proxy 127.0.0.1:1985
 	}
+	@sidecam_ws {
+		path /camera-side/ws
+		query src=sidecam
+	}
+	handle @sidecam_ws {
+		rewrite * /api/ws
+		reverse_proxy 127.0.0.1:1986
+	}
 
 	handle {
 		root * /opt/catcam-preview/frontend/build

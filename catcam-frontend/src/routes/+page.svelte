@@ -43,6 +43,8 @@
       eaterEmpty: '呢部機暫時未有出糧紀錄。',
       cameraDownstairs: '樓下',
       cameraUpstairs: '樓上',
+      sideCamera: '旁邊鏡頭',
+      sideCameraOffline: '旁邊鏡頭離線',
       openCamera: (name) => `放大 ${name} 直播`,
       peanutTitle: '家下有寶直播',
       petRoll: 'Roll Roll',
@@ -206,6 +208,8 @@
       eaterEmpty: 'No feed events for this feeder yet.',
       cameraDownstairs: 'Downstairs',
       cameraUpstairs: 'Upstairs',
+      sideCamera: 'Side camera',
+      sideCameraOffline: 'Side camera offline',
       openCamera: (name) => `Open ${name} live view`,
       petRoll: 'Roll Roll',
       petPeanut: 'Peanut',
@@ -368,6 +372,9 @@
   let videoRtcEl;
   let overviewRollRtcEl;
   let overviewPeanutRtcEl;
+  let overviewSideRtcEl;
+  let sideRtcEl;
+  let sideCameraConnected = false;
   let overviewConnected = { roll_roll: false, peanut: false };
   let musicEl;
   let musicPlaying = false;
@@ -601,6 +608,8 @@
     // VideoRTC keeps its active WebSocket when `src` changes. Stop the old
     // connection before Svelte replaces the player for the other camera.
     videoRtcEl?.ondisconnect?.();
+    sideRtcEl?.ondisconnect?.();
+    overviewSideRtcEl?.ondisconnect?.();
     selectedPet = pet;
     status = null;
     activity = null;
@@ -610,6 +619,7 @@
     wetReservations = [];
     history = null;
     cameraConnected = false;
+    sideCameraConnected = false;
     await tick();
     initCamera();
     refresh();
@@ -1201,20 +1211,24 @@
     if (selectedPet === null) {
       configureCamera(overviewRollRtcEl, '/camera/ws?src=petkit_h264');
       configureCamera(overviewPeanutRtcEl, '/camera-peanut/ws?src=peanut_h264');
+      configureCamera(overviewSideRtcEl, '/camera-side/ws?src=sidecam');
     } else {
       configureCamera(videoRtcEl, selectedPet === 'peanut'
         ? '/camera-peanut/ws?src=peanut_h264'
         : '/camera/ws?src=petkit_h264');
+      if (selectedPet === 'peanut') configureCamera(sideRtcEl, '/camera-side/ws?src=sidecam');
     }
   }
 
   function refreshCamera() {
     videoRtcEl?.ondisconnect?.();
+    sideRtcEl?.ondisconnect?.();
     initCamera();
   }
 
   function checkCameraConnection() {
     cameraConnected = videoRtcEl?.wsState === WebSocket.OPEN;
+    sideCameraConnected = (selectedPet === null ? overviewSideRtcEl : sideRtcEl)?.wsState === WebSocket.OPEN;
     if (selectedPet === null) {
       overviewConnected = {
         roll_roll: overviewRollRtcEl?.wsState === WebSocket.OPEN,
@@ -1278,6 +1292,8 @@
     videoRtcEl?.disconnectedCallback?.();
     overviewRollRtcEl?.disconnectedCallback?.();
     overviewPeanutRtcEl?.disconnectedCallback?.();
+    overviewSideRtcEl?.disconnectedCallback?.();
+    sideRtcEl?.disconnectedCallback?.();
   });
 </script>
 
@@ -1347,8 +1363,12 @@
             <video-rtc class="stage-cam" bind:this={overviewPeanutRtcEl}></video-rtc>
             <span class="overview-name" id="overview-upstairs-name">{t.cameraUpstairs}</span>
             <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
+            <span class="sidecam-pip" aria-label={sideCameraConnected ? t.sideCamera : t.sideCameraOffline}>
+              <video-rtc class="sidecam-video" bind:this={overviewSideRtcEl}></video-rtc>
+              {#if !sideCameraConnected}<span class="sidecam-label">{t.liveOffline}</span>{/if}
+            </span>
           </button>
-          <button class="overview-feed-btn" type="button" aria-describedby="overview-upstairs-name" class:ready={overviewStatus.peanut?.can_feed} disabled={feeding || !overviewStatus.peanut?.can_feed} on:click={() => onOverviewFeed('peanut')}>
+          <button class="overview-feed-btn upstairs-feed" type="button" aria-describedby="overview-upstairs-name" class:ready={overviewStatus.peanut?.can_feed} disabled={feeding || !overviewStatus.peanut?.can_feed} on:click={() => onOverviewFeed('peanut')}>
             {overviewFeedLabel('peanut', t, overviewSecs.peanut, overviewStatus.peanut, overviewFeeding)}
           </button>
         </div>
@@ -1379,6 +1399,12 @@
         {#key selectedPet}
           <video-rtc class="stage-cam" bind:this={videoRtcEl}></video-rtc>
         {/key}
+        {#if selectedPet === 'peanut'}
+          <div class="sidecam-pip" aria-label={sideCameraConnected ? t.sideCamera : t.sideCameraOffline}>
+            <video-rtc class="sidecam-video" bind:this={sideRtcEl}></video-rtc>
+            {#if !sideCameraConnected}<span class="sidecam-label">{t.liveOffline}</span>{/if}
+          </div>
+        {/if}
         <button class="music-control" type="button" on:click={toggleMusic} aria-label={musicPlaying ? t.musicPause : t.musicPlay} title={musicPlaying ? t.musicPause : t.musicPlay} aria-pressed={musicPlaying}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M11 5 6 9H3v6h3l5 4V5Z" />
@@ -1391,12 +1417,12 @@
           </svg>
         </button>
         <button class="stage-refresh" on:click={refreshCamera} aria-label={t.refreshLabel}>↻</button>
-        <div class="stage-watermark">cat.kelvinp.work</div>
+        <div class="stage-watermark" class:with-sidecam={selectedPet === 'peanut'}>cat.kelvinp.work</div>
         {#if selectedPet === 'roll_roll' && status?.reason === 'fasting'}
           <img class="fasting-overlay" src="/fasting-overlay.jpg" alt="節食事態 — Roll Roll 暫停餵食中" />
         {/if}
         <button
-          class="stage-feed-btn"
+          class="stage-feed-btn" class:upstairs-feed={selectedPet === 'peanut'}
           class:ready={canFeed}
           disabled={!canFeed || feeding}
           on:click={onFeed}
@@ -1918,6 +1944,44 @@
     cursor: var(--cursor-pointer);
   }
   .overview-card :global(video) { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  .sidecam-pip {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 2;
+    display: block;
+    width: min(30%, 250px);
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    border-radius: 10px;
+    background: #001f1f;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+  }
+  .overview-card .sidecam-pip { width: 32%; }
+  .sidecam-video { display: block; width: 100%; height: 100%; }
+  .sidecam-video :global(video) { width: 100%; height: 100%; object-fit: cover; }
+  .sidecam-label {
+    position: absolute;
+    bottom: 4px;
+    left: 4px;
+    max-width: calc(100% - 8px);
+    padding: 2px 5px;
+    overflow: hidden;
+    color: white;
+    background: rgba(0, 0, 0, 0.7);
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .stage-feed-btn.upstairs-feed, .overview-feed-btn.upstairs-feed { max-width: calc(68% - 28px); }
+  @media (max-width: 550px) {
+    .sidecam-pip, .overview-card .sidecam-pip { width: 34%; }
+    .stage-feed-btn.upstairs-feed, .overview-feed-btn.upstairs-feed { max-width: calc(66% - 36px); }
+  }
   .overview-name, .overview-live {
     position: absolute;
     padding: 6px 10px;
@@ -2200,6 +2264,7 @@
     border-radius: 4px;
     pointer-events: none;
   }
+  .stage-watermark.with-sidecam { top: 10px; bottom: auto; left: 10px; right: auto; }
   .stage-feed-btn, .overview-feed-btn {
     position: absolute;
     bottom: 14px;

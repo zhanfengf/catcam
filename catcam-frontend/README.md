@@ -18,6 +18,13 @@ go2rtc 嘅直播串流。
 `/camera-peanut/ws?src=peanut_h264` 到獨立 go2rtc `:1985`。Preview 的按鈕只寫入
 隔離資料庫；花生與 Roll Roll 倒數互不影響，沿用同一 Admin Cooldown 分鐘數。
 正式站的新機出糧及錄影仍待受控驗收。
+
+Preview 的樓上卡片和樓上放大畫面另有旁邊鏡頭畫中畫，經
+`/camera-side/ws?src=sidecam` 到獨立 go2rtc `:1986`。雙鏡頭首頁亦載入這條串流；
+樓下單鏡頭頁不載入。小鏡頭斷線時顯示離線標籤，不影響兩部餵食機的直播和
+餵食判斷。這個畫中畫只顯示在網頁，現有餵食錄影不會把它合成進片段。
+目前 Caddy 只在 Preview 開放 `/camera-side/ws`，並要求 `src=sidecam`；正式版
+尚未加入這個前端畫面或代理路由。
 ```
 
 ## 背景音樂
