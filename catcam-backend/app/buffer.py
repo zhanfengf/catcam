@@ -142,4 +142,8 @@ def stop() -> None:
         _cleanup_task.cancel()
     for proc in _procs.values():
         if proc.returncode is None:
-            proc.terminate()
+            try:
+                proc.terminate()
+            except ProcessLookupError:
+                # ffmpeg may exit between the returncode check and terminate.
+                pass

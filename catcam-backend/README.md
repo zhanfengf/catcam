@@ -65,8 +65,8 @@ DB 建立模擬 `feed_log`／`feed_event`，永遠不呼叫 `ha.dispense()`。`/
 樓上／樓下的 `auto_feed_windows`、`auto_feed_handled`、`auto_feed_pending`、
 `fasting`、Admin 出糧標記及 `wet_food_reservation.pet_id` 分開保存。
 樓下原有 state key 及舊預約資料保留為 `roll_roll`。兩邊共用 Cooldown 分鐘數及公告；
-每邊用自己的 `last_fed_at` 計算倒數。Preview 不呼叫 Home Assistant，正式版須在
-Preview 驗證後另行部署。
+每邊用自己的 `last_fed_at` 計算倒數。Preview 不呼叫 Home Assistant；正式版已於
+2026-12-21 部署雙貓後端。
 | GET | `/health` | 服務存活檢查。 |
 
 `POST /feed` 成功時回傳 `200`；不在開放時間回傳 `403`；cooldown 或洗版回傳
@@ -84,7 +84,7 @@ Preview 已驗證模擬出糧與資料隔離；真機出糧、事件及錄影仍
 是兩隻，`other` 是只有另一隻。更正會更新 `eater_updated_at`，並在
 `feed_event_eater_audit` 保存前後值、時間及 Admin IP；可再選 `source` 還原預設。
 更正不新增 `feed_log`／`feed_event`，不改動影片、出糧來源、兩隻貓的 Cooldown
-或 Roll Roll 的 5 小時提醒。為保留日後統計的依據，舊 `feed_event` 不再隨 7 日
+或兩隻貓各自的 5 小時提醒。為保留日後統計的依據，舊 `feed_event` 不再隨 7 日
 影片刪除，只清除過期影片連結。
 部署前已被舊清理程式刪掉的歷史事件不會自動重建；更正功能只適用於資料庫現存事件。
 
@@ -362,7 +362,7 @@ systemd journal，避免日後查閱或匯出 journal 時洩漏憑證。這項�
 
 ### 訪客餵食提示（Telegram）
 
-以下統一格式目前只部署在 Preview；正式版尚未更新。Preview 沒有 Telegram 憑證，
+以下統一格式已部署正式版；Preview 沒有 Telegram 憑證，
 故只可驗證訊息產生邏輯，不會向真實帳戶推送。
 
 使用相同 Telegram 憑證後，每次**真正網站訪客餵食**的影片準備好時，亦會發送
@@ -406,8 +406,8 @@ CatCam 自動餵食安全網成功出糧後，recorder 會照常製作餵食影�
 
 ### 連續 5 小時沒有餵食提示（Telegram）
 
-Preview 版本的 `app/feedwatch.py` 每 60 秒**分別**讀取 Roll Roll 與花生機最新一筆
-`feed_event`，各自計算及去重；正式版尚未部署花生監察。事件來源不受公開餵食時間
+正式版的 `app/feedwatch.py` 每 60 秒**分別**讀取 Roll Roll 與花生機最新一筆
+`feed_event`，各自計算及去重；Preview 不啟動監察。事件來源不受公開餵食時間
 限制：網站訪客、Admin、餵罐罐、CatCam 自動餵食、PetKit App、機身按鈕及 PetKit
 排程都會重設 5 小時計時。因此即使 06:00 的自動餵食發生在公開時間外，只要之後
 沒有新事件，提示時間便是 11:00，而不是由 07:00 重新起計。
