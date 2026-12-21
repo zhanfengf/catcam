@@ -23,11 +23,14 @@
 
   const translations = {
     zh: {
-      title: 'Roll Roll直播',
-      homeTitle: 'Roll Roll 同花生直播',
+      title: '樓下直播',
+      homeTitle: '樓上、樓下直播',
       bothCameras: '雙鏡頭',
+      backToCameras: '返回雙鏡頭',
+      cameraDownstairs: '樓下',
+      cameraUpstairs: '樓上',
       openCamera: (name) => `放大 ${name} 直播`,
-      peanutTitle: '花生直播',
+      peanutTitle: '樓上直播',
       petRoll: 'Roll Roll',
       petPeanut: '花生',
       peanutFeedBtnReady: '🍚 餵花生',
@@ -162,10 +165,13 @@
       activityError: '攞唔到動態'
     },
     en: {
-      title: 'Roll Roll Live',
-      peanutTitle: 'Peanut Live',
-      homeTitle: 'Roll Roll & Peanut Live',
+      title: 'Downstairs Live',
+      peanutTitle: 'Upstairs Live',
+      homeTitle: 'Upstairs & Downstairs Live',
       bothCameras: 'Both cameras',
+      backToCameras: 'Back to both cameras',
+      cameraDownstairs: 'Downstairs',
+      cameraUpstairs: 'Upstairs',
       openCamera: (name) => `Open ${name} live view`,
       petRoll: 'Roll Roll',
       petPeanut: 'Peanut',
@@ -1143,23 +1149,25 @@
   {#if selectedPet === null}
     <section class="overview" aria-label={t.bothCameras}>
       <div class="overview-grid">
-        <button class="overview-card" type="button" on:click={() => switchPet('roll_roll')} aria-label={t.openCamera(t.petRoll)}>
-          <video-rtc class="stage-cam" bind:this={overviewRollRtcEl}></video-rtc>
-          <span class="overview-name">{t.petRoll}</span>
-          <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
-        </button>
-        <button class="overview-card" type="button" on:click={() => switchPet('peanut')} aria-label={t.openCamera(t.petPeanut)}>
+        <button class="overview-card" type="button" on:click={() => switchPet('peanut')} aria-label={t.openCamera(t.cameraUpstairs)}>
           <video-rtc class="stage-cam" bind:this={overviewPeanutRtcEl}></video-rtc>
-          <span class="overview-name">{t.petPeanut}</span>
+          <span class="overview-name">{t.cameraUpstairs}</span>
           <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
+        </button>
+        <button class="overview-card" type="button" on:click={() => switchPet('roll_roll')} aria-label={t.openCamera(t.cameraDownstairs)}>
+          <video-rtc class="stage-cam" bind:this={overviewRollRtcEl}></video-rtc>
+          <span class="overview-name">{t.cameraDownstairs}</span>
+          <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
         </button>
       </div>
     </section>
   {:else}
   <nav class="pet-switch" aria-label="選擇貓咪">
-    <button type="button" on:click={() => switchPet(null)}>{t.bothCameras}</button>
-    <button type="button" class:active={selectedPet === 'roll_roll'} on:click={() => switchPet('roll_roll')}>{t.petRoll}</button>
-    <button type="button" class:active={selectedPet === 'peanut'} on:click={() => switchPet('peanut')}>{t.petPeanut}</button>
+    <button type="button" class="back-to-cameras" on:click={() => switchPet(null)} aria-label={t.backToCameras} title={t.backToCameras}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+    </button>
+    <button type="button" class:active={selectedPet === 'peanut'} on:click={() => switchPet('peanut')}>{t.cameraUpstairs}</button>
+    <button type="button" class:active={selectedPet === 'roll_roll'} on:click={() => switchPet('roll_roll')}>{t.cameraDownstairs}</button>
   </nav>
 
   <div class="live-layout">
@@ -1673,7 +1681,7 @@
   .music-control.header-music-control { position: static; width: 32px; height: 32px; flex-shrink: 0; }
   .pet-switch {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: 52px repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
   .pet-switch button {
@@ -1689,6 +1697,8 @@
     border-color: var(--accent-strong);
     background: var(--mint);
   }
+  .back-to-cameras { display: flex; align-items: center; justify-content: center; }
+  .back-to-cameras svg { width: 24px; height: 24px; }
   .music-control {
     position: absolute;
     top: 10px;
