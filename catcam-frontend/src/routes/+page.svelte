@@ -79,6 +79,8 @@
       secretSub: '輸入密碼解鎖管理工具',
       pwPlaceholder: '輸入密碼',
       unlockBtn: '解鎖',
+      unlockingBtn: '驗證緊…',
+      adminDownstairsLink: '管理工具喺樓下頁',
       unlockedToast: '已解鎖秘密通道 🔓',
       lockedToast: '已鎖返',
       adminFeedReady: '🔓 強制餵貓（繞過規則）',
@@ -235,6 +237,8 @@
       secretSub: 'Enter password to unlock admin tools',
       pwPlaceholder: 'Password',
       unlockBtn: 'Unlock',
+      unlockingBtn: 'Checking…',
+      adminDownstairsLink: 'Admin tools are on the downstairs page',
       unlockedToast: 'Secret channel unlocked 🔓',
       lockedToast: 'Locked',
       adminFeedReady: '🔓 Force Feed (bypass rules)',
@@ -468,6 +472,8 @@
   let secretTapTimer;
   let showAdminModal = false;
   let adminPassword = '';
+  let adminUnlockError = '';
+  let unlockingAdmin = false;
   let adminToken = null;
   let adminFeeding = false;
   let adminTesting = false;
@@ -577,6 +583,7 @@
     if (secretTapCount >= 5) {
       secretTapCount = 0;
       adminPassword = '';
+      adminUnlockError = '';
       showAdminModal = true;
     }
   }
@@ -673,18 +680,35 @@
   function closeAdminModal() {
     showAdminModal = false;
     adminPassword = '';
+    adminUnlockError = '';
   }
 
-  function unlockAdmin() {
+  async function unlockAdmin() {
     const token = adminPassword.trim();
-    if (!token) return;
+    if (!token || unlockingAdmin) return;
+    unlockingAdmin = true;
+    adminUnlockError = '';
+    let response;
+    try {
+      response = await adminFeedEvents(token, 'roll_roll', 0);
+    } catch (error) {
+      unlockingAdmin = false;
+      adminUnlockError = t.connErr;
+      return;
+    }
+    unlockingAdmin = false;
+    if (!response.httpOk || !response.data.ok) {
+      adminUnlockError = response.data.message || t.wrongPwFallback;
+      return;
+    }
     adminToken = token;
     localStorage.setItem(ADMIN_TOKEN_KEY, token);
     closeAdminModal();
     showToast('ok', t.unlockedToast);
     loadHistory();
     loadWetReservations();
-    if (selectedPet !== null) loadAdminEvents(true);
+    if (selectedPet === null) await switchPet('roll_roll');
+    else loadAdminEvents(true);
   }
 
   function lockAdmin() {
@@ -1626,6 +1650,10 @@
     </section>
   {/if}
 
+  {#if adminToken && selectedPet === 'peanut'}
+    <button class="admin-downstairs-link" type="button" on:click={() => switchPet('roll_roll')}>{t.adminDownstairsLink} →</button>
+  {/if}
+
   {#if toast}
     <div class="toast {toast.type}">{toast.text}</div>
   {/if}
@@ -1663,7 +1691,8 @@
         bind:value={adminPassword}
         on:keydown={(e) => e.key === 'Enter' && unlockAdmin()}
       />
-      <button class="modal-unlock" on:click={unlockAdmin}>{t.unlockBtn}</button>
+      {#if adminUnlockError}<p class="admin-unlock-error" role="alert">{adminUnlockError}</p>{/if}
+      <button class="modal-unlock" on:click={unlockAdmin} disabled={unlockingAdmin}>{unlockingAdmin ? t.unlockingBtn : t.unlockBtn}</button>
     </div>
   </div>
 {/if}
@@ -1859,6 +1888,7 @@
   .eater-event-actions button, .eater-load-more { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--mint); color: var(--text); font-weight: 700; cursor: var(--cursor-pointer); }
   .eater-event-actions button:disabled, .eater-load-more:disabled { opacity: .55; cursor: default; }
   .eater-load-more { display: block; width: 100%; margin-top: 10px; }
+  .admin-downstairs-link { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-solid); color: var(--text); font-weight: 700; cursor: var(--cursor-pointer); }
   .music-control {
     position: absolute;
     top: 10px;
@@ -2515,6 +2545,7 @@
     background: var(--gradient-teal-orange);
     cursor: var(--cursor-pointer);
   }
+  .admin-unlock-error { margin: -4px 0 10px; color: var(--err); font-size: 13px; text-align: center; }
   .announcement-text {
     margin: 0;
     font-size: 14px;
