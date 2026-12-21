@@ -1368,6 +1368,9 @@
         <div class="overview-item">
           <button class="overview-card" type="button" on:click={() => switchPet('peanut')} aria-label={t.openCamera(t.cameraUpstairs)}>
             <video-rtc class="stage-cam" bind:this={overviewPeanutRtcEl}></video-rtc>
+            {#if overviewStatus.peanut?.fasting}
+              <img class="fasting-overlay overview-fasting-overlay" src="/fasting-overlay.jpg" alt={t.peanutFastingBtn} />
+            {/if}
             <span class="overview-name" id="overview-upstairs-name">{t.cameraUpstairs}</span>
             <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
             <span class="sidecam-pip" aria-label={sideCameraConnected ? t.sideCamera : t.sideCameraOffline}>
@@ -1382,6 +1385,9 @@
         <div class="overview-item">
           <button class="overview-card" type="button" on:click={() => switchPet('roll_roll')} aria-label={t.openCamera(t.cameraDownstairs)}>
             <video-rtc class="stage-cam" bind:this={overviewRollRtcEl}></video-rtc>
+            {#if overviewStatus.roll_roll?.fasting}
+              <img class="fasting-overlay overview-fasting-overlay" src="/fasting-overlay.jpg" alt={t.fastingBtn} />
+            {/if}
             <span class="overview-name" id="overview-downstairs-name">{t.cameraDownstairs}</span>
             <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
           </button>
@@ -1459,8 +1465,8 @@
         </button>
         <button class="stage-refresh" on:click={refreshCamera} aria-label={t.refreshLabel}>↻</button>
         <div class="stage-watermark" class:with-sidecam={selectedPet === 'peanut'}>cat.kelvinp.work</div>
-        {#if selectedPet === 'roll_roll' && status?.reason === 'fasting'}
-          <img class="fasting-overlay" src="/fasting-overlay.jpg" alt="節食事態 — Roll Roll 暫停餵食中" />
+        {#if status?.fasting}
+          <img class="fasting-overlay" src="/fasting-overlay.jpg" alt={selectedPet === 'peanut' ? t.peanutFastingBtn : t.fastingBtn} />
         {/if}
         <button
           class="stage-feed-btn" class:upstairs-feed={selectedPet === 'peanut'}
@@ -2365,6 +2371,8 @@
     pointer-events: none;
     z-index: 5;
   }
+  .overview-fasting-overlay { z-index: 1; }
+  .overview-name, .overview-live { z-index: 3; }
 
   .fasting-clear-btn {
     margin-top: 6px;
