@@ -1,5 +1,5 @@
 [Unit]
-Description=go2rtc (upstairs side camera for CatCam Preview)
+Description=go2rtc (upstairs side camera for CatCam)
 After=network-online.target
 Wants=network-online.target
 

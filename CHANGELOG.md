@@ -4,6 +4,12 @@
 
 純 Proxmox host/CT 層面嘅設定(例如 CT 114 嘅 `dev0` GPU passthrough、記憶體分配、`/etc/apt/sources.list.d/pve-enterprise.sources`)**唔屬於呢個 repo 嘅範圍**,呢類改動只會記喺 `my-homelab` skill 同每日工作日誌,呢度唔會列。`go2rtc.yaml`/`go2rtc.service` 本身由 `v0.8.0` 開始已經帶入 `catcam-backend/deploy/go2rtc/`,有埋正常 commit history。
 
+## v1.2.0 — 樓上畫中畫、雙鏡頭管理與冬天音樂（2026-12-22）
+
+- `e0451f0` 樓上直播及雙鏡頭首頁加入旁邊 RTSP 鏡頭畫中畫；獨立 `go2rtc-sidecam` 只提供直播，不參與出糧或錄影。RTSP 憑證只在 CT 114 的私有設定檔，repo 只保存範例。
+- `dde7b4a` 雙鏡頭首頁解鎖 Admin 後，樓上／樓下分別顯示管理區；公告與 Cooldown 保持全站共用。背景音樂改用 `City_winter.ogg` 製作的 10% 音量 MP3。
+- `db30a62` 正式版已部署並驗證冬天 MP3 檔案與本機 SHA-256 一致，小鏡頭 WebSocket 升級成功；`City_summer` 原檔與 MP3 已移出專案及兩個網站的目前目錄。Cloudflare 快取到期前仍可能回傳舊網址。實際 iPhone Safari 的三串流效能，以及正式版 Admin 寫入操作仍待驗收。
+
 ## v0.21.0 — 5 小時沒有餵食 Telegram 警報（2026-10-30）
 
 - `21c06e4` 新增 `feedwatch.py` 背景監察器，每 60 秒讀取最新 `feed_event`；如果真實時間連續 5 小時沒有任何餵食動態，便只在公開餵食時段內向主人發送 Telegram 警報。
