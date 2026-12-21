@@ -1270,7 +1270,7 @@
   {:else}
   <nav class="pet-switch" aria-label="選擇貓咪">
     <button type="button" class="back-to-cameras" on:click={() => switchPet(null)} aria-label={t.backToCameras} title={t.backToCameras}>
-      <span aria-hidden="true">↩️</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
     </button>
     <button type="button" class:active={selectedPet === 'peanut'} on:click={() => switchPet('peanut')}>{t.cameraUpstairs}</button>
     <button type="button" class:active={selectedPet === 'roll_roll'} on:click={() => switchPet('roll_roll')}>{t.cameraDownstairs}</button>
@@ -1844,8 +1844,8 @@
     border-color: var(--accent-strong);
     background: var(--mint);
   }
-  .pet-switch button.back-to-cameras { display: flex; align-items: center; justify-content: center; padding: 2px; background: #929292; border: 2px solid #333; }
-  .back-to-cameras span { font-size: 30px; line-height: 1; }
+  .back-to-cameras { display: flex; align-items: center; justify-content: center; }
+  .back-to-cameras svg { width: 24px; height: 24px; }
   .eater-editor { padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card-solid); }
   .eater-editor h2 { margin: 0 0 6px; font-size: 18px; }
   .eater-editor-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
