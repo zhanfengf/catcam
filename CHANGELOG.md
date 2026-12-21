@@ -4,6 +4,11 @@
 
 純 Proxmox host/CT 層面嘅設定(例如 CT 114 嘅 `dev0` GPU passthrough、記憶體分配、`/etc/apt/sources.list.d/pve-enterprise.sources`)**唔屬於呢個 repo 嘅範圍**,呢類改動只會記喺 `my-homelab` skill 同每日工作日誌,呢度唔會列。`go2rtc.yaml`/`go2rtc.service` 本身由 `v0.8.0` 開始已經帶入 `catcam-backend/deploy/go2rtc/`,有埋正常 commit history。
 
+## v1.2.1 — 手機主畫面圖示與雙貓分享預覽（2026-12-22）
+
+- `468f9cb` 加入凱雯提供的兩貓插畫作為手機主畫面圖示，保留原圖，製作 iPhone 180px、Android 192px／512px／maskable 及瀏覽器 favicon；manifest 設定「家下有寶」與獨立視窗顯示。
+- 網址標題、描述及 Open Graph／Twitter 分享資料改為「家下有寶直播｜Roll Roll 與花生」，預覽圖使用兩貓插畫。正式站已核對 HTML 欄位、圖檔雜湊與 Preview／正式環境身份；實際手機主畫面顯示及外部平台快取更新仍待觀察。
+
 ## v1.2.0 — 樓上畫中畫、雙鏡頭管理與冬天音樂（2026-12-22）
 
 - `e0451f0` 樓上直播及雙鏡頭首頁加入旁邊 RTSP 鏡頭畫中畫；獨立 `go2rtc-sidecam` 只提供直播，不參與出糧或錄影。RTSP 憑證只在 CT 114 的私有設定檔，repo 只保存範例。
