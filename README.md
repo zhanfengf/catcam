@@ -41,7 +41,8 @@ Preview 首頁同時顯示樓上（花生機）與樓下（Roll Roll 機）直�
 - [x] 第二部餵食機預定放在房內，供花生上班期間獨立使用；夜間 Roll Roll 與花生都在房內，但 Roll Roll 不需要夜間自動出糧。
 - [x] 花生的餵食機須接入 CatCam，提供獨立直播、錄影、訪客出糧按鈕及餵食動態；現有房外機繼續供 Roll Roll 使用。
 - [x] **選定 PETKIT YumShare Gemini 2 為房內機的 CatCam 擴充目標型號**，原因是共用碗較闊，可能讓兩隻貓同時進食。它的雙糧桶並非兩個獨立碗；無論實際是哪隻貓吃到，房內機出糧在 CatCam **只歸類為花生餵食機出糧**，不據此宣稱花生實際吃下多少，也不記作 Roll Roll 房外機出糧。
-- [x] Admin 日後可為某筆房內出糧紀錄**後加**「Roll Roll 亦有食」標記，原本花生出糧紀錄保留。這只是事後補註：不重新出糧、不增加另一筆實際出糧事件或影片，亦**不更新 Roll Roll 的 Cooldown**。須保留標記時間及可撤銷；會否影響 Roll Roll 的 5 小時冇食提醒尚待決定。
+- [x] Admin 可為**兩部機**的每筆餵食事件後加進食標記：預設歸原本的貓、兩隻都食、或只有另一隻食。出糧機、原本事件及影片保留；更正只改進食歸屬，記下修改時間及前後值，可還原預設，不重新出糧，亦不改任一隻貓的 Cooldown 或 Roll Roll 的 5 小時冇食提醒。此功能目前只部署到 Preview。
+  過去已被 7 日清理刪除的事件無法在這個編輯器找回；新版本會保留餵食事件資料，只按原期限清除影片。
 - [ ] Preview 的模擬餵食與新機畫面已驗證；正式版仍須部署及做受控實機驗收，尤其確認 1 號糧倉出糧後計數增加、事件與錄影歸花生。現有社群整合已有雙糧桶出糧及鏡頭路徑；[整合 Issue #243](https://github.com/Jezza34000/homeassistant_petkit/issues/243) 的後續診斷認為部分直播黑畫面／斷流與受限 NAT／UDP 網絡及 go2rtc 上游 WebRTC 未使用 Agora 動態 TURN 有關，不代表新機硬件有故障。
 - [x] 2026-12-21：新機已在 PETKIT App 配對至舊機同一帳戶；區網 IP `192.168.99.224` 可連通，MAC `fc:37:6d:05:7f:fe`。Home Assistant 的 PETKIT 整合為 1.27.0；重新載入後，裝置登錄及實體仍只見舊機。尚未驗證新機出糧、直播或錄影，亦未接入 CatCam。
 - [x] 2026-12-21：Home Assistant VM 111 已建立快照 `pre-petkit-130-20261221-202008`，PETKIT 整合由 1.27.0 更新至 1.30.0 並重啟 Home Assistant；舊機實體已恢復。以整合所用帳戶唯讀查詢 PETKIT 雲端，帳戶裝置清單仍只回傳舊機 `100033318`（`d4h`），沒有 Gemini 2。整合設定的 `AE` 與 `HK` 屬同一亞洲伺服器；須先核對 App 的新機帳戶／家庭歸屬，才可繼續實機驗證。未曾觸發新機出糧。
@@ -80,6 +81,7 @@ Preview 首頁同時顯示樓上（花生機）與樓下（Roll Roll 機）直�
 | --- | --- | --- |
 | 訪客餵食 | `POST /feed` | 受開放時間及目前 cooldown 限制 |
 | 訪客餵花生 | `POST /pets/peanut/feed` | 同樣受公開時段及花生獨立倒數限制；只用 Gemini 2 的 1 號糧倉 |
+| 管理進食標記 | `GET /admin/feed-events`、`POST /admin/feed-event-eaters` | Admin 簽署；瀏覽兩部機的舊事件並更正誰實際進食，不改出糧來源或 Cooldown |
 | Admin 強制餵食 | `POST /admin/feed` | 繞過限制；成功後重設目前 cooldown |
 | Admin 模擬出糧 | `POST /admin/feed-test` | 繞過限制；不改 cooldown |
 | Admin 餵罐罐 | `POST /admin/wet-food` | 繞過限制；重設目前 cooldown，但不出糧、不錄影 |

@@ -284,14 +284,12 @@ class AdminCooldownDbTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(db.get_last_fed_at(), wet_food)
         self.assertEqual(db.count_feeds_today(visitor.replace(hour=0, minute=0)), 1)
-        self.assertEqual(db.get_feed_events(visitor)[0], {
-            "fed_at": wet_food.isoformat(),
-            "clip": None,
-            "clip_ready_at": None,
-            "source": "admin_wet_food",
-            "note": None,
-            "pet_id": "roll_roll",
-        })
+        event = db.get_feed_events(visitor)[0]
+        self.assertEqual(event["fed_at"], wet_food.isoformat())
+        self.assertEqual(event["source"], "admin_wet_food")
+        self.assertEqual(event["pet_id"], "roll_roll")
+        self.assertEqual(event["eaters"], ["roll_roll"])
+        self.assertIsNone(event["clip"])
 
     def test_latest_feed_event_uses_newest_timestamp_from_every_source(self):
         first = datetime(2026, 10, 29, 23, 30, tzinfo=HK)

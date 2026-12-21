@@ -55,6 +55,8 @@ DB 建立模擬 `feed_log`／`feed_event`，永遠不呼叫 `ha.dispense()`。`/
 | POST | `/admin/auto-feed` | HMAC 簽署。設定同日、結束最遲 `22:59` 的 `HH:MM-HH:MM` 自動餵食安全網時段清單。 |
 | POST | `/admin/fasting` | HMAC 簽署。開啟禁食模式及暫停自動餵食安全網。 |
 | POST | `/admin/fasting/clear` | HMAC 簽署。解除禁食模式。 |
+| GET | `/admin/feed-events` | HMAC 簽署。按 `pet_id` 及 `offset` 每頁查 20 筆餵食事件，供事後更正。 |
+| POST | `/admin/feed-event-eaters` | HMAC 簽署。以 `event_id`、`eater_mode`（`source`／`both`／`other`）更正進食歸屬。 |
 | GET | `/admin/history` | HMAC 簽署。直接讀取 PetKit 今日出糧紀錄，不是本網站自己的 log。 |
 | GET | `/recordings` | 公開。列出本星期的 60 秒餵食影片，包括檔名及時間。 |
 | GET | `/activity` | 公開。回傳 Roll Roll 今日兩階段餵食動態（`fed_at`、`clip`、`clip_ready_at`）。 |
@@ -70,10 +72,20 @@ DB 建立模擬 `feed_log`／`feed_event`，永遠不呼叫 `ha.dispense()`。`/
 新機使用獨立 go2rtc 服務及 buffer，避免重啟 Roll Roll 直播。
 Preview 已驗證模擬出糧與資料隔離；真機出糧、事件及錄影仍待正式受控驗收。
 
+每筆 `feed_event.pet_id` 永遠表示**哪部餵食機出糧**；`eater_mode` 才表示 Admin
+事後標記**哪隻貓實際進食**。`source` 是原本貓（未觀察時的預設歸類），`both`
+是兩隻，`other` 是只有另一隻。更正會更新 `eater_updated_at`，並在
+`feed_event_eater_audit` 保存前後值、時間及 Admin IP；可再選 `source` 還原預設。
+更正不新增 `feed_log`／`feed_event`，不改動影片、出糧來源、兩隻貓的 Cooldown
+或 Roll Roll 的 5 小時提醒。為保留日後統計的依據，舊 `feed_event` 不再隨 7 日
+影片刪除，只清除過期影片連結。
+部署前已被舊清理程式刪掉的歷史事件不會自動重建；更正功能只適用於資料庫現存事件。
+
 `POST /admin/feed`、`/admin/feed-test`、`/admin/wet-food`、
 `/admin/wet-food-reservation`、`/admin/wet-food-reservation/cancel`、
 `/admin/announcement`、`/admin/cooldown`、`/admin/auto-feed`、`/admin/fasting`、
-`/admin/fasting/clear` 及 `GET /admin/history` 都是秘密通道解鎖後使用的
+`/admin/fasting/clear`、`GET /admin/feed-events`、`POST /admin/feed-event-eaters`
+及 `GET /admin/history` 都是秘密通道解鎖後使用的
 endpoints。用戶需要連按 logo 5 次並輸入 `ADMIN_TOKEN`。每個請求都必須以
 `ADMIN_TOKEN` 對 `{METHOD}:{PATH}:{timestamp}` 產生 HMAC-SHA256 簽署，timestamp
 亦必須在 `ADMIN_SIG_WINDOW_SECONDS` 範圍內；詳見 `app/main.py` 的

@@ -1,7 +1,7 @@
 <script>
   import { onMount, onDestroy, afterUpdate, tick } from 'svelte';
   import '../app.css';
-  import { getStatus, feed, adminFeed, adminFeedTest, adminWetFood, adminGetWetReservation, adminSaveWetReservation, adminCancelWetReservation, adminSetAnnouncement, adminSetCooldown, adminSetAutoFeed, adminSetFasting, adminClearFasting, adminHistory, getRecordings, getActivity } from '$lib/api.js';
+  import { getStatus, feed, adminFeed, adminFeedTest, adminWetFood, adminGetWetReservation, adminSaveWetReservation, adminCancelWetReservation, adminSetAnnouncement, adminSetCooldown, adminSetAutoFeed, adminSetFasting, adminClearFasting, adminHistory, adminFeedEvents, adminSetFeedEventEaters, getRecordings, getActivity } from '$lib/api.js';
   import { VideoRTC } from '$lib/video-rtc.js';
 
   const ADMIN_TOKEN_KEY = 'catcam_admin_token';
@@ -27,6 +27,20 @@
       homeTitle: '樓上、樓下直播',
       bothCameras: '雙鏡頭',
       backToCameras: '返回雙鏡頭',
+      eaterEditTitle: '🐾 進食紀錄更正',
+      eaterEditHint: '按實際見到邊隻貓食嚟標記；餵食機來源同 Cooldown 唔會改變。',
+      eaterDefault: (name) => `預設歸類：${name}`,
+      eaterMarked: (name) => `已標記進食：${name}`,
+      eaterRefresh: '重新整理進食紀錄',
+      eaterModeSource: (name) => `還原預設（${name}）`,
+      eaterModeBoth: '兩隻都食',
+      eaterModeOther: (name) => `只記 ${name}`,
+      eaterCorrected: (names) => `已更正進食記錄：${names}`,
+      eaterSave: '儲存更正',
+      eaterSaved: '進食記錄已更正',
+      eaterSaveFailed: '更正失敗',
+      eaterLoadMore: '載入較早紀錄',
+      eaterEmpty: '呢部機暫時未有出糧紀錄。',
       cameraDownstairs: '樓下',
       cameraUpstairs: '樓上',
       openCamera: (name) => `放大 ${name} 直播`,
@@ -170,6 +184,20 @@
       homeTitle: 'Upstairs & Downstairs Live',
       bothCameras: 'Both cameras',
       backToCameras: 'Back to both cameras',
+      eaterEditTitle: '🐾 Correct who ate',
+      eaterEditHint: 'Mark who you saw eat. The feeder source and cooldown stay unchanged.',
+      eaterDefault: (name) => `Default classification: ${name}`,
+      eaterMarked: (name) => `Marked as eaten by: ${name}`,
+      eaterRefresh: 'Refresh eating records',
+      eaterModeSource: (name) => `Default (${name})`,
+      eaterModeBoth: 'Both cats ate',
+      eaterModeOther: (name) => `${name} only`,
+      eaterCorrected: (names) => `Eating record corrected: ${names}`,
+      eaterSave: 'Save correction',
+      eaterSaved: 'Eating record updated',
+      eaterSaveFailed: 'Could not update record',
+      eaterLoadMore: 'Load older records',
+      eaterEmpty: 'No feed events for this feeder yet.',
       cameraDownstairs: 'Downstairs',
       cameraUpstairs: 'Upstairs',
       openCamera: (name) => `Open ${name} live view`,
@@ -451,6 +479,12 @@
   let history = null;
   let historyLoading = false;
   let historyError = false;
+  let adminEvents = null;
+  let adminEventsLoading = false;
+  let adminEventsError = false;
+  let adminEventsHasMore = false;
+  let eaterDrafts = {};
+  let savingEaterId = null;
 
   const ANNOUNCEMENT_DISMISSED_KEY = 'catcam_announcement_dismissed';
   let showAnnouncement = false;
@@ -519,6 +553,7 @@
     initCamera();
     refresh();
     if (pet !== null) loadActivity();
+    if (adminToken && pet !== null) loadAdminEvents(true);
   }
 
   // tr is passed explicitly (not read from the closed-over `t`) so Svelte's
@@ -608,7 +643,8 @@
         pending: !e.clip && e.source !== 'admin_wet_food',
         source: e.source,
         note: e.note,
-        pet_id: e.pet_id
+        pet_id: e.pet_id,
+        eater_mode: e.eater_mode || 'source'
       }];
       if (e.clip) {
         lines.push({ kind: 'clip', at: e.clip_ready_at || e.fed_at, clip: e.clip });
@@ -648,6 +684,7 @@
     showToast('ok', t.unlockedToast);
     loadHistory();
     loadWetReservations();
+    if (selectedPet !== null) loadAdminEvents(true);
   }
 
   function lockAdmin() {
@@ -655,6 +692,8 @@
     localStorage.removeItem(ADMIN_TOKEN_KEY);
     showToast('ok', t.lockedToast);
     history = null;
+    adminEvents = null;
+    eaterDrafts = {};
     announcementDraft = null;
     cooldownDraft = null;
     autoFeedDraft = null;
@@ -687,6 +726,72 @@
       history = data.petkit_log || [];
     } else {
       historyError = true;
+      if (data.reason === 'unauthorized') lockAdmin();
+    }
+  }
+
+  function eaterNames(mode, petId) {
+    const source = petId === 'peanut' ? t.petPeanut : t.petRoll;
+    const other = petId === 'peanut' ? t.petRoll : t.petPeanut;
+    return mode === 'both' ? `${source}＋${other}` : mode === 'other' ? other : source;
+  }
+
+  let adminEventsRequest = 0;
+  async function loadAdminEvents(reset = true) {
+    if (!adminToken || selectedPet === null || (!reset && (adminEventsLoading || !adminEventsHasMore))) return;
+    const requestId = ++adminEventsRequest;
+    const pet = selectedPet;
+    const token = adminToken;
+    const offset = reset ? 0 : (adminEvents?.length || 0);
+    if (reset) {
+      adminEvents = null;
+      eaterDrafts = {};
+    }
+    adminEventsLoading = true;
+    adminEventsError = false;
+    let response;
+    try {
+      response = await adminFeedEvents(token, pet, offset);
+    } catch (error) {
+      if (requestId === adminEventsRequest) {
+        adminEventsLoading = false;
+        adminEventsError = true;
+      }
+      return;
+    }
+    const { httpOk, data } = response;
+    if (requestId !== adminEventsRequest || pet !== selectedPet || token !== adminToken) return;
+    adminEventsLoading = false;
+    if (httpOk && data.ok) {
+      adminEvents = reset ? data.events : [...(adminEvents || []), ...data.events];
+      adminEventsHasMore = data.has_more;
+      eaterDrafts = Object.fromEntries(adminEvents.map((event) => [event.id, event.eater_mode]));
+    } else {
+      adminEventsError = true;
+      if (data.reason === 'unauthorized') lockAdmin();
+    }
+  }
+
+  async function saveEventEaters(event) {
+    const mode = eaterDrafts[event.id];
+    if (!adminToken || savingEaterId !== null || mode === event.eater_mode) return;
+    savingEaterId = event.id;
+    let response;
+    try {
+      response = await adminSetFeedEventEaters(adminToken, event.id, mode);
+    } catch (error) {
+      savingEaterId = null;
+      showToast('err', t.eaterSaveFailed);
+      return;
+    }
+    const { httpOk, data } = response;
+    savingEaterId = null;
+    if (httpOk && data.ok) {
+      adminEvents = adminEvents.map((item) => item.id === event.id ? data.event : item);
+      showToast('ok', t.eaterSaved);
+      await loadActivity();
+    } else {
+      showToast('err', data.message || t.eaterSaveFailed);
       if (data.reason === 'unauthorized') lockAdmin();
     }
   }
@@ -1048,6 +1153,7 @@
     if (adminToken) loadWetReservations();
     refresh();
     if (selectedPet !== null) loadActivity();
+    if (adminToken && selectedPet !== null) loadAdminEvents(true);
     pollTimer = setInterval(refresh, 15000);
     // a fresh clip only lands ~1 min after a feed (post-roll + ffmpeg), so a
     // slower 30s cadence is plenty and keeps /recordings cheap
@@ -1164,7 +1270,7 @@
   {:else}
   <nav class="pet-switch" aria-label="選擇貓咪">
     <button type="button" class="back-to-cameras" on:click={() => switchPet(null)} aria-label={t.backToCameras} title={t.backToCameras}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+      <span aria-hidden="true">↩️</span>
     </button>
     <button type="button" class:active={selectedPet === 'peanut'} on:click={() => switchPet('peanut')}>{t.cameraUpstairs}</button>
     <button type="button" class:active={selectedPet === 'roll_roll'} on:click={() => switchPet('roll_roll')}>{t.cameraDownstairs}</button>
@@ -1243,7 +1349,10 @@
                   <span class="activity-who">{t.activitySystem}</span>
                 </div>
                 <div class="activity-item-body">
-                  {#if line.source === 'auto' && line.note}
+                  {#if line.eater_mode !== 'source'}
+                    {line.source === 'auto' ? '🤖' : line.source === 'admin_wet_food' ? '🥫🐟' : '🍚'}
+                    {t.eaterCorrected(eaterNames(line.eater_mode, line.pet_id))}
+                  {:else if line.source === 'auto' && line.note}
                     {t.activityAutoMsg(line.note, status?.cooldown_minutes ?? 120)}
                   {:else if line.source === 'admin_wet_food'}
                     {t.activityWetFoodMsg}
@@ -1479,6 +1588,44 @@
     </section>
   {/if}
 
+  {#if adminToken && selectedPet !== null}
+    <section class="eater-editor" aria-label={t.eaterEditTitle}>
+      <div class="eater-editor-head">
+        <h2>{t.eaterEditTitle} · {selectedPet === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs}</h2>
+        <button type="button" on:click={() => loadAdminEvents(true)} disabled={adminEventsLoading} aria-label={t.eaterRefresh} title={t.eaterRefresh}>↻</button>
+      </div>
+      <p>{t.eaterEditHint}</p>
+      {#if adminEventsError}
+        <p class="history-state">{t.eaterSaveFailed}</p>
+      {:else if adminEvents && adminEvents.length === 0}
+        <p class="history-state">{t.eaterEmpty}</p>
+      {:else if adminEvents}
+        <div class="eater-event-list">
+          {#each adminEvents as event (event.id)}
+            <div class="eater-event-row">
+              <div class="eater-event-head">
+                <span>{event.fed_at.slice(0, 4)}-{formatRecordingTime(event.fed_at)}</span>
+                <span>{event.source === 'admin_wet_food' ? '🥫🐟' : '🍚'} {event.eater_mode === 'source' ? t.eaterDefault(eaterNames(event.eater_mode, event.pet_id)) : t.eaterMarked(eaterNames(event.eater_mode, event.pet_id))}</span>
+              </div>
+              <div class="eater-event-actions">
+                <select value={eaterDrafts[event.id] || event.eater_mode} on:change={(e) => (eaterDrafts = { ...eaterDrafts, [event.id]: e.currentTarget.value })} aria-label={t.eaterEditTitle}>
+                  <option value="source">{t.eaterModeSource(event.pet_id === 'peanut' ? t.petPeanut : t.petRoll)}</option>
+                  <option value="both">{t.eaterModeBoth}</option>
+                  <option value="other">{t.eaterModeOther(event.pet_id === 'peanut' ? t.petRoll : t.petPeanut)}</option>
+                </select>
+                <button type="button" disabled={savingEaterId !== null || (eaterDrafts[event.id] || event.eater_mode) === event.eater_mode} on:click={() => saveEventEaters(event)}>{t.eaterSave}</button>
+              </div>
+            </div>
+          {/each}
+        </div>
+        {#if adminEventsHasMore}
+          <button class="eater-load-more" type="button" disabled={adminEventsLoading} on:click={() => loadAdminEvents(false)}>{t.eaterLoadMore}</button>
+        {/if}
+      {/if}
+      {#if adminEventsLoading}<p class="history-state">{t.activityLoading}</p>{/if}
+    </section>
+  {/if}
+
   {#if toast}
     <div class="toast {toast.type}">{toast.text}</div>
   {/if}
@@ -1697,8 +1844,21 @@
     border-color: var(--accent-strong);
     background: var(--mint);
   }
-  .back-to-cameras { display: flex; align-items: center; justify-content: center; }
-  .back-to-cameras svg { width: 24px; height: 24px; }
+  .pet-switch button.back-to-cameras { display: flex; align-items: center; justify-content: center; padding: 2px; background: #929292; border: 2px solid #333; }
+  .back-to-cameras span { font-size: 30px; line-height: 1; }
+  .eater-editor { padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card-solid); }
+  .eater-editor h2 { margin: 0 0 6px; font-size: 18px; }
+  .eater-editor-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .eater-editor-head button { border: 1px solid var(--line); border-radius: 8px; width: 32px; height: 32px; background: var(--bg-soft); cursor: var(--cursor-pointer); }
+  .eater-editor p { margin: 0 0 12px; color: var(--text-dim); font-size: 13px; }
+  .eater-event-list { display: grid; gap: 10px; max-height: 480px; overflow-y: auto; }
+  .eater-event-row { padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); }
+  .eater-event-head, .eater-event-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .eater-event-head { margin-bottom: 8px; font-size: 13px; font-weight: 700; }
+  .eater-event-actions select { min-width: 0; flex: 1; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: white; }
+  .eater-event-actions button, .eater-load-more { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--mint); color: var(--text); font-weight: 700; cursor: var(--cursor-pointer); }
+  .eater-event-actions button:disabled, .eater-load-more:disabled { opacity: .55; cursor: default; }
+  .eater-load-more { display: block; width: 100%; margin-top: 10px; }
   .music-control {
     position: absolute;
     top: 10px;

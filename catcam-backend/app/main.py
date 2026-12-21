@@ -643,6 +643,42 @@ async def admin_set_auto_feed(request: Request):
     }
 
 
+@app.get("/admin/feed-events")
+async def admin_feed_events(request: Request):
+    path = "/admin/feed-events"
+    if not verify_admin_signature("GET", path,
+                                  request.headers.get("x-admin-timestamp", ""),
+                                  request.headers.get("x-admin-signature", "")):
+        return JSONResponse(status_code=403, content={"ok": False, "reason": "unauthorized"})
+    try:
+        pet_id = request.query_params.get("pet_id", "")
+        offset = int(request.query_params.get("offset", "0"))
+        events = db.list_feed_events_for_admin(pet_id, limit=21, offset=offset)
+    except ValueError:
+        return JSONResponse(status_code=422, content={"ok": False, "reason": "invalid_query"})
+    return {"ok": True, "events": events[:20], "has_more": len(events) > 20}
+
+
+@app.post("/admin/feed-event-eaters")
+async def admin_feed_event_eaters(request: Request):
+    path = "/admin/feed-event-eaters"
+    if not verify_admin_signature("POST", path,
+                                  request.headers.get("x-admin-timestamp", ""),
+                                  request.headers.get("x-admin-signature", "")):
+        return JSONResponse(status_code=403, content={"ok": False, "reason": "unauthorized"})
+    try:
+        body = await request.json()
+        event = db.set_feed_event_eater_mode(body.get("event_id"),
+                                              body.get("eater_mode"), now(),
+                                              client_ip(request))
+    except (ValueError, TypeError, AttributeError):
+        return JSONResponse(status_code=422, content={"ok": False, "reason": "invalid_eater_mode",
+                                                 "message": "請選擇有效嘅餵食事件同進食記錄"})
+    if event is None:
+        return JSONResponse(status_code=404, content={"ok": False, "reason": "event_not_found"})
+    return {"ok": True, "event": event}
+
+
 @app.get("/admin/history")
 async def admin_history(request: Request):
     timestamp = request.headers.get("x-admin-timestamp", "")

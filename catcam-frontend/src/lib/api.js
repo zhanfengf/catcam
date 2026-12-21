@@ -240,3 +240,33 @@ export async function adminHistory(token) {
   }
   return { httpOk: r.ok, status: r.status, data };
 }
+
+export async function adminFeedEvents(token, petId, offset = 0) {
+  const path = '/admin/feed-events';
+  const { timestamp, signature } = await signAdminRequest(token, 'GET', path);
+  const params = new URLSearchParams({ pet_id: petId, offset: String(offset) });
+  const r = await fetch(`${API_BASE}${path}?${params}`, {
+    cache: 'no-store',
+    headers: { 'X-Admin-Timestamp': timestamp, 'X-Admin-Signature': signature }
+  });
+  let data = {};
+  try { data = await r.json(); } catch (e) { /* Show the HTTP error below. */ }
+  return { httpOk: r.ok, status: r.status, data };
+}
+
+export async function adminSetFeedEventEaters(token, eventId, eaterMode) {
+  const path = '/admin/feed-event-eaters';
+  const { timestamp, signature } = await signAdminRequest(token, 'POST', path);
+  const r = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Timestamp': timestamp,
+      'X-Admin-Signature': signature
+    },
+    body: JSON.stringify({ event_id: eventId, eater_mode: eaterMode })
+  });
+  let data = {};
+  try { data = await r.json(); } catch (e) { /* Show the HTTP error below. */ }
+  return { httpOk: r.ok, status: r.status, data };
+}
