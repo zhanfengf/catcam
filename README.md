@@ -69,6 +69,8 @@ Preview 的花生餵食只寫入隔離資料庫，不會叫真機出糧。
 - [x] 2026-12-22：Preview 背景音樂改用 `City_winter.ogg` 轉成的 10% 音量 MP3，保留原始 OGG；實測長度 113.976 秒、平均音量比原檔低 20 dB，網站讀取檔案的 SHA-256 與本機一致。
 - [x] 2026-12-22：正式版部署樓上畫中畫、雙欄 Admin 及冬天背景音樂；部署前備份前端及 Caddy。正式站 `/status` 回傳 `preview_mode=false`，冬天 MP3 與本機 SHA-256 一致；舊夏天曲目已從專案及目前網站目錄移走，仍可從部署備份還原。Cloudflare 對舊檔案的既有快取可能在到期前繼續提供舊網址。
 - [ ] 驗收正式版雙鏡頭 Admin 的兩邊管理區、全站設定及實際手機排版；Preview 已通過電腦與模擬手機的唯讀檢查。
+- [x] 2026-12-22：手機主畫面圖示改用凱雯提供的兩隻貓插畫，原圖保存在前端 `assets/`；iPhone 用 180px 圖示，Android manifest 用 192px／512px 及 maskable 圖示。Preview 與正式版均已部署；正式站圖示下載檔案的 SHA-256 與本機一致，manifest 回傳 `application/json`，`/status` 回傳 `preview_mode=false`。正式版前端部署前已備份。
+- [x] 2026-12-22：網址分享 metadata 改為「家下有寶直播｜Roll Roll 與花生」，預覽圖改用兩貓插畫（1200×630）。正式站 HTML 已核對 `<title>`、description、Open Graph 及 Twitter 欄位；分享圖下載檔案的 SHA-256 與本機一致。Telegram、WhatsApp 等服務的既有連結預覽可能因各自快取稍後才更新。
 - [ ] 設計兩部機各自的訪客規則、Cooldown、餵食紀錄與錄影來源；處理朝早房門未開時 Roll Roll 暫時去不到房外機的情況，避免網站記錄了出糧但貓未能即時吃到。
 
 ## 製作原因

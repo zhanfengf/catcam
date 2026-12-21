@@ -19,14 +19,13 @@ go2rtc 嘅直播串流。
 隔離資料庫；花生與 Roll Roll 倒數互不影響，沿用同一 Admin Cooldown 分鐘數。
 正式站的新機出糧及錄影仍待受控驗收。
 
-Preview 的樓上卡片和樓上放大畫面另有旁邊鏡頭畫中畫，經
+樓上卡片和樓上放大畫面另有旁邊鏡頭畫中畫，經
 `/camera-side/ws?src=sidecam` 到獨立 go2rtc `:1986`。雙鏡頭首頁亦載入這條串流；
 樓下單鏡頭頁不載入。小鏡頭斷線時顯示離線標籤，不影響兩部餵食機的直播和
 餵食判斷。這個畫中畫只顯示在網頁，現有餵食錄影不會把它合成進片段。
-目前 Caddy 只在 Preview 開放 `/camera-side/ws`，並要求 `src=sidecam`；正式版
-尚未加入這個前端畫面或代理路由。
+正式版及 Preview 的 Caddy 均開放 `/camera-side/ws`，並要求 `src=sidecam`。
 
-Preview 雙鏡頭頁解鎖 Admin 時不再跳去樓下；`OverviewAdminPanel.svelte` 會為
+雙鏡頭頁解鎖 Admin 時不再跳去樓下；`OverviewAdminPanel.svelte` 會為
 樓上與樓下各建一份管理狀態及 API 請求。兩邊各自提供出糧、模擬、罐頭、
 預約、自動時段、禁食、PetKit 紀錄與進食標記。公告與 Cooldown 是共用設定，
 集中顯示在兩欄下方；單鏡頭 Admin 畫面保留原有操作方式。
@@ -69,6 +68,19 @@ Preview 雙鏡頭頁解鎖 Admin 時不再跳去樓下；`OverviewAdminPanel.sve
 可用樓上／樓下切換掣管理兩部機。兩頁均有強制／模擬出糧、餵罐、預約、
 禁食及自動餵食時段。Cooldown 分鐘數與公告全站共用；每隻貓的倒數獨立。
 密碼錯誤則留在解鎖視窗顯示原因。
+
+## 加入手機主畫面
+
+主畫面圖示使用凱雯提供的兩隻貓插畫，原圖保存在
+`assets/home-screen-icon-source.png`。已裁去透明外邊並加入實色底，輸出成
+`apple-touch-icon-cats.png`（180×180）、`icon-cats-192.png`、`icon-cats-512.png`、
+`icon-cats-maskable-512.png`（Android 適應圖示）與 `favicon-cats-64.png`。
+`src/app.html` 連結 iPhone 圖示及 `manifest-cats.json`；manifest 設定短名稱
+「家下有寶」與獨立視窗顯示，供手機「加入主畫面」使用。網站仍需網絡連線
+觀看直播及操作餵食；目前沒有離線快取功能。
+網址分享及未載入程式前的頁面 metadata 使用「家下有寶直播｜Roll Roll 與花生」，
+Open Graph／Twitter 預覽圖為 `social-card-cats.jpg`（1200×630）；瀏覽器載入後的
+頁面標題由 `+page.svelte` 顯示「家下有寶直播」。
 
 ## 直播畫面
 

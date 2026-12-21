@@ -1,0 +1,31 @@
+{
+  "name": "家下有寶直播",
+  "short_name": "家下有寶",
+  "description": "Roll Roll 和花生的直播與餵食",
+  "lang": "zh-HK",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#083d3d",
+  "theme_color": "#083d3d",
+  "icons": [
+    {
+      "src": "/icon-cats-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-cats-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-cats-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -2,26 +2,33 @@
 <html lang="zh-HK">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="%sveltekit.assets%/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="64x64" href="%sveltekit.assets%/favicon-cats-64.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="%sveltekit.assets%/apple-touch-icon-cats.png" />
+    <link rel="manifest" href="%sveltekit.assets%/manifest-cats.json" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#083d3d" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="家下有寶" />
 
-    <!-- Social link preview (Open Graph + Twitter). Static, zh-HK, so pasting
-         the link in Telegram / WhatsApp / iMessage shows a Roll Roll card. -->
-    <title>Roll Roll 直播 🐱 餵我隻貓</title>
-    <meta name="description" content="睇住 Roll Roll 嘅即時直播，撳一下就可以幫佢餵一餐乾糧。" />
+    <!-- Static metadata for link previews before the client-side app loads. -->
+    <title>家下有寶直播｜Roll Roll 與花生</title>
+    <meta name="description" content="睇住 Roll Roll 同花生嘅即時直播；開放時間可以按掣餵貓，仲可以睇餵食動態同錄影片段。" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Roll Roll 直播" />
-    <meta property="og:title" content="Roll Roll 直播 🐱 餵我隻貓" />
-    <meta property="og:description" content="睇住 Roll Roll 嘅即時直播，撳一下就可以幫佢餵一餐乾糧。" />
+    <meta property="og:locale" content="zh_HK" />
+    <meta property="og:site_name" content="家下有寶直播" />
+    <meta property="og:title" content="家下有寶直播｜Roll Roll 與花生" />
+    <meta property="og:description" content="睇住 Roll Roll 同花生嘅即時直播；開放時間可以按掣餵貓，仲可以睇餵食動態同錄影片段。" />
     <meta property="og:url" content="https://cat.kelvinp.work/" />
-    <meta property="og:image" content="https://cat.kelvinp.work/photos/rollroll-3.jpg" />
-    <meta property="og:image:width" content="1600" />
-    <meta property="og:image:height" content="1200" />
+    <meta property="og:image" content="https://cat.kelvinp.work/social-card-cats.jpg" />
+    <meta property="og:image:alt" content="Roll Roll 同花生坐喺食盆前面" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Roll Roll 直播 🐱 餵我隻貓" />
-    <meta name="twitter:description" content="睇住 Roll Roll 嘅即時直播，撳一下就可以幫佢餵一餐乾糧。" />
-    <meta name="twitter:image" content="https://cat.kelvinp.work/photos/rollroll-3.jpg" />
+    <meta name="twitter:title" content="家下有寶直播｜Roll Roll 與花生" />
+    <meta name="twitter:description" content="睇住 Roll Roll 同花生嘅即時直播；開放時間可以按掣餵貓，仲可以睇餵食動態同錄影片段。" />
+    <meta name="twitter:image" content="https://cat.kelvinp.work/social-card-cats.jpg" />
+    <meta name="twitter:image:alt" content="Roll Roll 同花生坐喺食盆前面" />
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">
