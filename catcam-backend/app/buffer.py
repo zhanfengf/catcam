@@ -8,21 +8,24 @@ from .scheduling import tz
 
 FILENAME_FMT = "%Y-%m-%d_%H%M%S"
 
-_run_task: asyncio.Task | None = None
+_run_tasks: dict[str, asyncio.Task] = {}
 _cleanup_task: asyncio.Task | None = None
-_proc: asyncio.subprocess.Process | None = None
+_procs: dict[str, asyncio.subprocess.Process] = {}
 
 
-def buffer_dir() -> Path:
+def buffer_dir(pet_id: str = "roll_roll") -> Path:
     d = Path(get_settings().buffer_dir)
+    if pet_id == "peanut":
+        d = d / "peanut"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-def segments_covering(start: datetime, end: datetime) -> list[Path]:
+def segments_covering(start: datetime, end: datetime,
+                      pet_id: str = "roll_roll") -> list[Path]:
     seg_seconds = get_settings().buffer_segment_seconds
     items: list[tuple[datetime, Path]] = []
-    for f in buffer_dir().glob("*.mp4"):
+    for f in buffer_dir(pet_id).glob("*.mp4"):
         try:
             stamp = datetime.strptime(f.stem, FILENAME_FMT).replace(tzinfo=tz())
         except ValueError:
@@ -35,7 +38,7 @@ def segments_covering(start: datetime, end: datetime) -> list[Path]:
     return [p for _, p in items]
 
 
-def newest_segment_age() -> float | None:
+def newest_segment_age(pet_id: str = "roll_roll") -> float | None:
     """Seconds since the most recent *data-bearing* buffer segment was last
     written, or None if there are none yet. The 24/7 recorder writes a fresh
     segment every few seconds while frames flow; a frozen mtime means the
@@ -50,7 +53,7 @@ def newest_segment_age() -> float | None:
     video."""
     floor = get_settings().buffer_min_segment_bytes
     newest: float | None = None
-    for f in buffer_dir().glob("*.mp4"):
+    for f in buffer_dir(pet_id).glob("*.mp4"):
         try:
             stat = f.stat()
         except OSError:
@@ -64,11 +67,11 @@ def newest_segment_age() -> float | None:
     return max(0.0, datetime.now(tz()).timestamp() - newest)
 
 
-def stream_online() -> bool:
+def stream_online(pet_id: str = "roll_roll") -> bool:
     """True when the live stream is actually delivering frames, judged by
     buffer-segment freshness rather than HA reachability (HA keeps reporting
     'streaming' through a PetKit cloud stall)."""
-    age = newest_segment_age()
+    age = newest_segment_age(pet_id)
     if age is None:
         return False
     return age <= get_settings().stream_stale_seconds
@@ -76,19 +79,21 @@ def stream_online() -> bool:
 
 def _cleanup_old() -> None:
     cutoff = datetime.now(tz()) - timedelta(seconds=get_settings().buffer_window_seconds)
-    for f in buffer_dir().glob("*.mp4"):
-        try:
-            stamp = datetime.strptime(f.stem, FILENAME_FMT).replace(tzinfo=tz())
-        except ValueError:
-            continue
-        if stamp < cutoff:
-            f.unlink(missing_ok=True)
+    for pet_id in ("roll_roll", "peanut"):
+        for f in buffer_dir(pet_id).glob("*.mp4"):
+            try:
+                stamp = datetime.strptime(f.stem, FILENAME_FMT).replace(tzinfo=tz())
+            except ValueError:
+                continue
+            if stamp < cutoff:
+                f.unlink(missing_ok=True)
 
 
-async def _run_loop() -> None:
-    global _proc
+async def _run_loop(pet_id: str) -> None:
     s = get_settings()
-    out_pattern = str(buffer_dir() / "%Y-%m-%d_%H%M%S.mp4")
+    stream = "peanut_h264" if pet_id == "peanut" else "petkit_h264"
+    rtsp_port = 8555 if pet_id == "peanut" else 8554
+    out_pattern = str(buffer_dir(pet_id) / "%Y-%m-%d_%H%M%S.mp4")
     # ffmpeg's -strftime filenames use the process's wall clock. catcam.service
     # doesn't set TZ (unlike go2rtc.service), so without this the CT's default
     # UTC clock gets written into filenames that recorder.py/segments_covering
@@ -96,10 +101,10 @@ async def _run_loop() -> None:
     # created and _cleanup_old() deletes them within one cleanup cycle.
     env = {**os.environ, "TZ": "Asia/Hong_Kong"}
     while True:
-        _proc = await asyncio.create_subprocess_exec(
+        _procs[pet_id] = await asyncio.create_subprocess_exec(
             "ffmpeg", "-hide_banner", "-v", "error",
             "-rtsp_transport", "tcp",
-            "-i", "rtsp://127.0.0.1:8554/petkit_h264",
+            "-i", f"rtsp://127.0.0.1:{rtsp_port}/{stream}",
             "-c", "copy",
             "-f", "segment", "-segment_time", str(s.buffer_segment_seconds),
             "-reset_timestamps", "1", "-strftime", "1",
@@ -108,7 +113,7 @@ async def _run_loop() -> None:
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
-        await _proc.wait()
+        await _procs[pet_id].wait()
         # ffmpeg died (go2rtc restart, brief network hiccup) — respawn after
         # a short backoff rather than leaving the buffer silently empty
         await asyncio.sleep(3)
@@ -124,15 +129,17 @@ async def _cleanup_loop() -> None:
 
 
 def start() -> None:
-    global _run_task, _cleanup_task
-    _run_task = asyncio.create_task(_run_loop())
+    global _cleanup_task
+    for pet_id in ("roll_roll", "peanut"):
+        _run_tasks[pet_id] = asyncio.create_task(_run_loop(pet_id))
     _cleanup_task = asyncio.create_task(_cleanup_loop())
 
 
 def stop() -> None:
-    if _run_task:
-        _run_task.cancel()
+    for task in _run_tasks.values():
+        task.cancel()
     if _cleanup_task:
         _cleanup_task.cancel()
-    if _proc:
-        _proc.terminate()
+    for proc in _procs.values():
+        if proc.returncode is None:
+            proc.terminate()

@@ -82,6 +82,11 @@ def init_db(db_path: str) -> None:
         _conn.execute("ALTER TABLE feed_event ADD COLUMN source TEXT")
     if "note" not in cols:
         _conn.execute("ALTER TABLE feed_event ADD COLUMN note TEXT")
+    if "pet_id" not in cols:
+        _conn.execute("ALTER TABLE feed_event ADD COLUMN pet_id TEXT NOT NULL DEFAULT 'roll_roll'")
+    log_cols = {r[1] for r in _conn.execute("PRAGMA table_info(feed_log)").fetchall()}
+    if "pet_id" not in log_cols:
+        _conn.execute("ALTER TABLE feed_log ADD COLUMN pet_id TEXT NOT NULL DEFAULT 'roll_roll'")
     _conn.commit()
 
 
@@ -91,24 +96,26 @@ def _db() -> sqlite3.Connection:
     return _conn
 
 
-def get_last_fed_at() -> datetime | None:
+def get_last_fed_at(pet_id: str = "roll_roll") -> datetime | None:
+    key = "last_fed_at" if pet_id == "roll_roll" else f"last_fed_at_{pet_id}"
     with _lock:
         row = _db().execute(
-            "SELECT value FROM state WHERE key = 'last_fed_at'"
+            "SELECT value FROM state WHERE key = ?", (key,)
         ).fetchone()
     if not row or not row[0]:
         return None
     return datetime.fromisoformat(row[0])
 
 
-def set_last_fed_at(fed_at: datetime) -> None:
+def set_last_fed_at(fed_at: datetime, pet_id: str = "roll_roll") -> None:
     """Advance the shared cooldown without creating a website feed_log row.
 
     PetKit App, physical-button and PetKit schedule dispenses are detected by
     the device counter rather than a CatCam endpoint. They are real meals, so
     they reset the public cooldown, but remain outside feed_log by design.
     """
-    _set_state("last_fed_at", fed_at.isoformat())
+    key = "last_fed_at" if pet_id == "roll_roll" else f"last_fed_at_{pet_id}"
+    _set_state(key, fed_at.isoformat())
 
 
 def get_cooldown_minutes(default: int) -> int:
@@ -138,6 +145,7 @@ def record_feed(
     ip: str | None,
     amount: int | None,
     source: str = "public",
+    pet_id: str = "roll_roll",
 ) -> None:
     with _lock:
         conn = _db()
@@ -146,14 +154,15 @@ def record_feed(
             # owner force-feed. The simulated admin test is the sole exception:
             # it exercises the hardware/recording pipeline without changing
             # the countdown visitors see.
+            key = "last_fed_at" if pet_id == "roll_roll" else f"last_fed_at_{pet_id}"
             conn.execute(
-                "INSERT INTO state (key, value) VALUES ('last_fed_at', ?) "
+                "INSERT INTO state (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (fed_at.isoformat(),),
+                (key, fed_at.isoformat()),
             )
         conn.execute(
-            "INSERT INTO feed_log (fed_at, ip, amount) VALUES (?, ?, ?)",
-            (fed_at.isoformat(), ip, amount),
+            "INSERT INTO feed_log (fed_at, ip, amount, pet_id) VALUES (?, ?, ?, ?)",
+            (fed_at.isoformat(), ip, amount, pet_id),
         )
         conn.commit()
 
@@ -205,47 +214,49 @@ def get_announcement_log(limit: int = 20) -> list[dict]:
     return [{"text": r[0], "created_at": r[1]} for r in rows]
 
 
-def add_feed_event(fed_at: datetime, source: str = "visitor", note: str | None = None) -> None:
+def add_feed_event(fed_at: datetime, source: str = "visitor", note: str | None = None,
+                   pet_id: str = "roll_roll") -> None:
     with _lock:
         conn = _db()
         conn.execute(
-            "INSERT INTO feed_event (fed_at, clip, clip_ready_at, source, note) "
-            "VALUES (?, NULL, NULL, ?, ?)",
-            (fed_at.isoformat(), source, note),
+            "INSERT INTO feed_event (fed_at, clip, clip_ready_at, source, note, pet_id) "
+            "VALUES (?, NULL, NULL, ?, ?, ?)",
+            (fed_at.isoformat(), source, note, pet_id),
         )
         conn.commit()
 
 
-def set_feed_event_clip(fed_at: datetime, clip: str, clip_ready_at: datetime) -> None:
+def set_feed_event_clip(fed_at: datetime, clip: str, clip_ready_at: datetime,
+                        pet_id: str = "roll_roll") -> None:
     with _lock:
         conn = _db()
         conn.execute(
-            "UPDATE feed_event SET clip = ?, clip_ready_at = ? WHERE fed_at = ?",
-            (clip, clip_ready_at.isoformat(), fed_at.isoformat()),
+            "UPDATE feed_event SET clip = ?, clip_ready_at = ? WHERE fed_at = ? AND pet_id = ?",
+            (clip, clip_ready_at.isoformat(), fed_at.isoformat(), pet_id),
         )
         conn.commit()
 
 
-def get_feed_events(since: datetime) -> list[dict]:
+def get_feed_events(since: datetime, pet_id: str | None = None) -> list[dict]:
     with _lock:
         rows = _db().execute(
-            "SELECT fed_at, clip, clip_ready_at, source, note FROM feed_event "
-            "WHERE fed_at >= ? ORDER BY id DESC",
-            (since.isoformat(),),
+            "SELECT fed_at, clip, clip_ready_at, source, note, pet_id FROM feed_event "
+            "WHERE fed_at >= ? AND (? IS NULL OR pet_id = ?) ORDER BY id DESC",
+            (since.isoformat(), pet_id, pet_id),
         ).fetchall()
     return [
         {"fed_at": r[0], "clip": r[1], "clip_ready_at": r[2],
-         "source": r[3] or "visitor", "note": r[4]}
+         "source": r[3] or "visitor", "note": r[4], "pet_id": r[5]}
         for r in rows
     ]
 
 
-def get_latest_feed_event() -> dict | None:
-    """Return the newest activity event, regardless of source or time of day."""
+def get_latest_feed_event(pet_id: str = "roll_roll") -> dict | None:
+    """Return this pet's newest activity event, regardless of source or time."""
     with _lock:
         row = _db().execute(
             "SELECT id, fed_at, source, note FROM feed_event "
-            "ORDER BY fed_at DESC, id DESC LIMIT 1"
+            "WHERE pet_id = ? ORDER BY fed_at DESC, id DESC LIMIT 1", (pet_id,)
         ).fetchone()
     if not row:
         return None
@@ -257,11 +268,12 @@ def get_latest_feed_event() -> dict | None:
     }
 
 
-def has_feed_in_window(start: datetime, end: datetime) -> bool:
+def has_feed_in_window(start: datetime, end: datetime,
+                       pet_id: str = "roll_roll") -> bool:
     with _lock:
         row = _db().execute(
-            "SELECT COUNT(*) FROM feed_event WHERE fed_at >= ? AND fed_at <= ?",
-            (start.isoformat(), end.isoformat()),
+            "SELECT COUNT(*) FROM feed_event WHERE fed_at >= ? AND fed_at <= ? AND pet_id = ?",
+            (start.isoformat(), end.isoformat(), pet_id),
         ).fetchone()
     return bool(row and row[0])
 
@@ -509,28 +521,32 @@ def pop_admin_test_pending(now: datetime, within_seconds: int) -> bool:
     return 0 <= age <= within_seconds
 
 
-def set_visitor_feed_pending(ip: str | None, country: str | None, at: datetime) -> None:
+def set_visitor_feed_pending(ip: str | None, country: str | None, at: datetime,
+                             pet_id: str = "roll_roll") -> None:
     """Stash a web visitor's IP + country at /feed time so the recorder can
     attach them to the matching dispense (and push a Telegram alert). Only the
     site's /feed sets this, so app/physical-button/admin feeds — which have no
     IP — never match and never get pushed."""
-    _set_state("visitor_feed_pending", json.dumps(
+    key = "visitor_feed_pending" if pet_id == "roll_roll" else f"visitor_feed_pending_{pet_id}"
+    _set_state(key, json.dumps(
         {"ip": ip, "country": country, "at": at.isoformat()}))
 
 
-def pop_visitor_feed_pending(now: datetime, within_seconds: int) -> dict | None:
+def pop_visitor_feed_pending(now: datetime, within_seconds: int,
+                             pet_id: str = "roll_roll") -> dict | None:
     """Return (and clear) the pending web-visitor info if it was set within the
     last `within_seconds`. Stale/invalid markers are cleared and ignored."""
-    raw = _get_state("visitor_feed_pending", "")
+    key = "visitor_feed_pending" if pet_id == "roll_roll" else f"visitor_feed_pending_{pet_id}"
+    raw = _get_state(key, "")
     if not raw:
         return None
     try:
         data = json.loads(raw)
         at = datetime.fromisoformat(data["at"])
     except (ValueError, KeyError):
-        _set_state("visitor_feed_pending", "")
+        _set_state(key, "")
         return None
-    _set_state("visitor_feed_pending", "")
+    _set_state(key, "")
     if (now - at).total_seconds() <= within_seconds:
         return {"ip": data.get("ip"), "country": data.get("country")}
     return None
@@ -543,15 +559,15 @@ def prune_feed_events(cutoff: datetime) -> None:
         conn.commit()
 
 
-def count_feeds_today(day_start: datetime) -> int:
+def count_feeds_today(day_start: datetime, pet_id: str = "roll_roll") -> int:
     # public (visitor) feeds only — admin/secret-channel feeds (including
     # the admin_test simulated-visitor button) are excluded, matching the
     # "訪客餵食咗" label this backs
     with _lock:
         row = _db().execute(
-            "SELECT COUNT(*) FROM feed_log WHERE fed_at >= ? "
+            "SELECT COUNT(*) FROM feed_log WHERE fed_at >= ? AND pet_id = ? "
             "AND (ip IS NULL OR (ip NOT LIKE 'admin:%' AND ip NOT LIKE 'admin_test:%' "
             "AND ip NOT LIKE 'admin_wet_food:%' AND ip NOT LIKE 'auto:%'))",
-            (day_start.isoformat(),),
+            (day_start.isoformat(), pet_id),
         ).fetchone()
     return row[0] if row else 0

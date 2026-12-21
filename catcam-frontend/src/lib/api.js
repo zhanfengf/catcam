@@ -1,25 +1,27 @@
 const API_BASE = import.meta.env.VITE_API_BASE ?? '';
 
-export async function getStatus() {
-  const r = await fetch(`${API_BASE}/status`, { cache: 'no-store' });
+const petPath = (petId) => petId === 'peanut' ? '/pets/peanut' : '';
+
+export async function getStatus(petId = 'roll_roll') {
+  const r = await fetch(`${API_BASE}${petPath(petId)}/status`, { cache: 'no-store' });
   if (!r.ok) throw new Error(`status ${r.status}`);
   return r.json();
 }
 
-export async function getRecordings() {
-  const r = await fetch(`${API_BASE}/recordings`, { cache: 'no-store' });
+export async function getRecordings(petId = 'roll_roll') {
+  const r = await fetch(`${API_BASE}${petPath(petId)}/recordings`, { cache: 'no-store' });
   if (!r.ok) throw new Error(`recordings ${r.status}`);
   return r.json();
 }
 
-export async function getActivity() {
-  const r = await fetch(`${API_BASE}/activity`, { cache: 'no-store' });
+export async function getActivity(petId = 'roll_roll') {
+  const r = await fetch(`${API_BASE}${petPath(petId)}/activity`, { cache: 'no-store' });
   if (!r.ok) throw new Error(`activity ${r.status}`);
   return r.json();
 }
 
-export async function feed() {
-  const r = await fetch(`${API_BASE}/feed`, { method: 'POST' });
+export async function feed(petId = 'roll_roll') {
+  const r = await fetch(`${API_BASE}${petPath(petId)}/feed`, { method: 'POST' });
   let data = {};
   try {
     data = await r.json();

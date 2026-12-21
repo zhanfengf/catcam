@@ -5,15 +5,15 @@
 後端，永遠不會送到瀏覽器。
 
 ```
-觀眾瀏覽器 → SvelteKit → 呢個後端 → HA REST API → text.zhi_ma_guan_jia_manual_feed
+觀眾瀏覽器 → SvelteKit → 呢個後端 → HA REST API → Roll Roll 或花生餵食機
 ```
 
 ## 內置規則
 
 - 憑連結使用，毋須登入。
-- 全站共用 cooldown：Admin 可設定 **120–240 分鐘**，預設 **120 分鐘**。
+- Admin 設定 **120–240 分鐘** cooldown（預設 **120 分鐘**）；Roll Roll 與花生各自倒數，但沿用同一分鐘數。
 - 開放時間：香港時間 **07:00–23:59**。
-- 固定份量：**10**。
+- Roll Roll 固定份量 **10 g**；花生使用 Gemini 2 **1 號糧倉，每次 1 份**。
 - 每個 IP 防洗版；這只阻止重複轟炸 endpoint，不是餵食配額。
 - `last_fed_at` 與 Admin 選擇的 `cooldown_minutes` 保存在 **SQLite state**，重啟後
   仍會保留限制。公開 `/feed`、主人強制餵食 `/admin/feed`、排程自動餵食及 PetKit
@@ -30,7 +30,7 @@
 為空。lifespan 只啟動自動餵食 scheduler，不會啟動 HA polling、buffer、recorder、
 highlights、feedwatch 或 streamwatch。
 
-Preview 的 `/feed`、`/admin/feed`、`/admin/feed-test` 和 scheduler 會直接在 Preview
+Preview 的 `/feed`、`/pets/peanut/feed`、`/admin/feed`、`/admin/feed-test` 和 scheduler 會直接在 Preview
 DB 建立模擬 `feed_log`／`feed_event`，永遠不呼叫 `ha.dispense()`。`/status` 回傳
 `preview_mode: true` 供 Frontend 顯示永久警告；`/admin/history` 亦只讀 Preview
 事件。Production 預設 `PREVIEW_MODE=false`，行為維持不變。
@@ -41,6 +41,10 @@ DB 建立模擬 `feed_log`／`feed_event`，永遠不呼叫 `ha.dispense()`。`/
 | ------ | ---------------- | ------------------------------------------------------- |
 | GET | `/status` | 回傳現在能否餵食、下次餵食時間、開放時段、今日訪客餵食次數、`ha_online`、`stream_online`、`announcement` 及 `auto_feed_windows`。 |
 | POST | `/feed` | 嘗試餵食；後端先檢查開放時間及 cooldown，再呼叫 HA。 |
+| GET | `/pets/peanut/status` | 花生獨立倒數、今日訪客餵食次數及新機／串流狀態。 |
+| POST | `/pets/peanut/feed` | 公開餵花生；同樣檢查開放時間、獨立 cooldown、防洗版、新機及直播狀態，使用 1 號糧倉 1 份。 |
+| GET | `/pets/peanut/activity` | 花生餵食機的動態。 |
+| GET | `/pets/peanut/recordings` | 花生餵食機的錄影片段。 |
 | POST | `/admin/feed` | HMAC 簽署的強制餵食，可繞過 cooldown 及開放時間；成功後重新開始公開 cooldown。 |
 | POST | `/admin/feed-test` | HMAC 簽署的模擬餵食。真正出糧以測試完整 pipeline，但不影響公開 cooldown 或「訪客餵食咗」次數。 |
 | POST | `/admin/wet-food` | HMAC 簽署的餵罐罐紀錄。重新開始公開 cooldown，但不呼叫 HA、不出乾糧、不錄影。 |
@@ -53,11 +57,18 @@ DB 建立模擬 `feed_log`／`feed_event`，永遠不呼叫 `ha.dispense()`。`/
 | POST | `/admin/fasting/clear` | HMAC 簽署。解除禁食模式。 |
 | GET | `/admin/history` | HMAC 簽署。直接讀取 PetKit 今日出糧紀錄，不是本網站自己的 log。 |
 | GET | `/recordings` | 公開。列出本星期的 60 秒餵食影片，包括檔名及時間。 |
-| GET | `/activity` | 公開。回傳今日兩階段餵食動態（`fed_at`、`clip`、`clip_ready_at`）。 |
+| GET | `/activity` | 公開。回傳 Roll Roll 今日兩階段餵食動態（`fed_at`、`clip`、`clip_ready_at`）。 |
 | GET | `/health` | 服務存活檢查。 |
 
 `POST /feed` 成功時回傳 `200`；不在開放時間回傳 `403`；cooldown 或洗版回傳
 `429`；HA 無法連線則回傳 `502`。
+
+`feed_log` 及 `feed_event` 新增 `pet_id`，舊資料遷移時預設為 `roll_roll`。
+`state.last_fed_at` 保留給 Roll Roll；花生使用 `state.last_fed_at_peanut`。
+花生的 App／機身／排程出糧由獨立 `times_dispensed` 計數偵測，動態及錄影歸花生，
+不更新 Roll Roll 倒數或 5 小時冇食提醒。花生錄影存於 `recordings/peanut/`；
+新機使用獨立 go2rtc 服務及 buffer，避免重啟 Roll Roll 直播。
+Preview 已驗證模擬出糧與資料隔離；真機出糧、事件及錄影仍待正式受控驗收。
 
 `POST /admin/feed`、`/admin/feed-test`、`/admin/wet-food`、
 `/admin/wet-food-reservation`、`/admin/wet-food-reservation/cancel`、

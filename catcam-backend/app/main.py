@@ -185,6 +185,60 @@ async def feed(request: Request):
     return {"ok": True, "message": "餵咗喇！🐱", **new_status}
 
 
+@app.get("/pets/peanut/status")
+async def peanut_status():
+    s = get_settings()
+    body = build_status(db.get_last_fed_at("peanut"), "peanut")
+    body["fed_today"] = db.count_feeds_today(day_start(now()), "peanut")
+    body["preview_mode"] = s.preview_mode
+    body["ha_online"] = True if s.preview_mode else ha.is_online() and await ha.peanut_device_online()
+    body["stream_online"] = True if s.preview_mode else buffer.stream_online("peanut")
+    body["announcement"] = db.get_announcement()
+    if not body["ha_online"]:
+        body["can_feed"] = False
+        body["reason"] = "ha_offline"
+    elif not body["stream_online"]:
+        body["can_feed"] = False
+        body["reason"] = "stream_offline"
+    return body
+
+
+@app.post("/pets/peanut/feed")
+async def peanut_feed(request: Request):
+    ip = client_ip(request)
+    if not check_ip(ip):
+        return JSONResponse(status_code=429, content={"ok": False, "reason": "too_many_requests",
+                                                      "message": "撳得太密啦，唞一唞先"})
+    async with _feed_lock:
+        s = get_settings()
+        st = build_status(db.get_last_fed_at("peanut"), "peanut")
+        if not st["can_feed"]:
+            code = 403 if st["reason"] == "outside_hours" else 429
+            return JSONResponse(status_code=code, content={"ok": False, **st,
+                "message": "而家未到花生可以再食嘅時間"})
+        if not s.preview_mode:
+            if not ha.is_online() or not await ha.peanut_device_online():
+                return JSONResponse(status_code=503, content={"ok": False,
+                    "reason": "ha_offline", "message": "花生餵食機暫時離線"})
+            if not buffer.stream_online("peanut"):
+                return JSONResponse(status_code=503, content={"ok": False,
+                    "reason": "stream_offline", "message": "花生直播暫時中斷，未能出糧"})
+            try:
+                await ha.dispense(s.peanut_feed_portions, "peanut")
+            except ha.HAError as exc:
+                return JSONResponse(status_code=502, content={"ok": False,
+                    "reason": "ha_error", "message": "花生餵食機而家連唔到", "detail": str(exc)})
+        fed_at = now()
+        db.record_feed(fed_at, ip, s.peanut_feed_portions, pet_id="peanut")
+        if s.preview_mode:
+            db.add_feed_event(fed_at, source="visitor", note="preview", pet_id="peanut")
+        else:
+            db.set_visitor_feed_pending(ip, request.headers.get("cf-ipcountry"), fed_at,
+                                        "peanut")
+    return {"ok": True, "message": f"餵咗花生 {s.peanut_feed_portions} 份乾糧！🐱",
+            **build_status(db.get_last_fed_at("peanut"), "peanut")}
+
+
 @app.post("/admin/feed")
 async def admin_feed(request: Request):
     ip = client_ip(request)
@@ -605,7 +659,7 @@ async def admin_history(request: Request):
         return {
             "ok": True,
             "petkit_log": [
-                event["fed_at"] for event in db.get_feed_events(today_start)
+                event["fed_at"] for event in db.get_feed_events(today_start, "roll_roll")
             ],
         }
     hours = max(0.1, (now() - today_start).total_seconds() / 3600)
@@ -631,7 +685,17 @@ async def activity():
     # a real dispense with `clip` NULL until its recording finishes ~1 min
     # later. the frontend expands each into a "fed" line (at fed_at) and, once
     # present, a "clip ready" line (at clip_ready_at)
-    return {"ok": True, "events": db.get_feed_events(day_start(now()))}
+    return {"ok": True, "events": db.get_feed_events(day_start(now()), "roll_roll")}
+
+
+@app.get("/pets/peanut/activity")
+async def peanut_activity():
+    return {"ok": True, "events": db.get_feed_events(day_start(now()), "peanut")}
+
+
+@app.get("/pets/peanut/recordings")
+async def peanut_recordings():
+    return {"ok": True, "recordings": recorder.list_recordings("peanut")}
 
 
 @app.get("/recordings")

@@ -24,6 +24,12 @@
   const translations = {
     zh: {
       title: 'Roll Roll直播',
+      peanutTitle: '花生直播',
+      petRoll: 'Roll Roll',
+      petPeanut: '花生',
+      peanutFeedBtnReady: '🍚 餵花生',
+      peanutHint: (min, portions) => `每 ${min} 分鐘可以餵花生一次（1 號糧倉 ${portions} 份）・每日 07:00 - 23:59 開放`,
+      peanutActivityFedMsg: '🍚 啱啱餵咗花生',
       previewBanner: '模擬環境｜所有餵食只寫入測試資料，不會控制真正餵食機',
       live: '直播中',
       liveOffline: '離線',
@@ -154,6 +160,12 @@
     },
     en: {
       title: 'Roll Roll Live',
+      peanutTitle: 'Peanut Live',
+      petRoll: 'Roll Roll',
+      petPeanut: 'Peanut',
+      peanutFeedBtnReady: '🍚 Feed Peanut',
+      peanutHint: (min, portions) => `Feed Peanut every ${min} min (${portions} portion from hopper 1) · Open 07:00–23:59 HK time`,
+      peanutActivityFedMsg: '🍚 Peanut was just fed',
       previewBanner: 'PREVIEW｜All feeds use test data and never control the real feeder',
       live: 'LIVE',
       liveOffline: 'Offline',
@@ -369,10 +381,13 @@
     }
   }
 
+  let selectedPet = 'roll_roll';
   let status = null;
   let localWetSecs = 0;
   let localWetEndSecs = 0;
-  $: displayTitle = status?.preview_mode ? `${t.title}(dev)` : t.title;
+  $: displayTitle = status?.preview_mode
+    ? `${selectedPet === 'peanut' ? t.peanutTitle : t.title}(dev)`
+    : selectedPet === 'peanut' ? t.peanutTitle : t.title;
   let feeding = false;
   let localSecs = 0;
   let toast = null;
@@ -436,8 +451,11 @@
   let clearingFasting = false;
 
   async function refresh() {
+    const pet = selectedPet;
     try {
-      status = await getStatus();
+      const result = await getStatus(pet);
+      if (pet !== selectedPet) return;
+      status = result;
       localSecs = status.seconds_until_next ?? 0;
       localWetSecs = status.seconds_until_wet_food ?? 0;
       localWetEndSecs = status.seconds_until_wet_food_end ?? 0;
@@ -455,8 +473,9 @@
 
   async function onFeed() {
     if (feeding || !status?.can_feed) return;
+    const pet = selectedPet;
     feeding = true;
-    const { httpOk, data } = await feed();
+    const { httpOk, data } = await feed(pet);
     feeding = false;
     if (httpOk && data.ok) {
       showToast('ok', data.message || t.fedFallback);
@@ -465,6 +484,19 @@
         data.message || t.cantFeedFallback);
     }
     await refresh();
+    await loadActivity();
+  }
+
+  function switchPet(pet) {
+    if (pet === selectedPet || feeding) return;
+    selectedPet = pet;
+    status = null;
+    activity = null;
+    recordings = null;
+    cameraConnected = false;
+    refreshCamera();
+    refresh();
+    loadActivity();
   }
 
   // tr is passed explicitly (not read from the closed-over `t`) so Svelte's
@@ -510,11 +542,12 @@
   }
 
   async function loadRecordings() {
+    const pet = selectedPet;
     recordingsLoading = true;
     recordingsError = false;
     try {
-      const data = await getRecordings();
-      recordings = data.recordings || [];
+      const data = await getRecordings(pet);
+      if (pet === selectedPet) recordings = data.recordings || [];
     } catch (e) {
       recordingsError = true;
     }
@@ -527,10 +560,11 @@
   // has no clip. activityLoading only gates the very first load; later polls
   // refresh in place without flashing over an already-populated feed
   async function loadActivity() {
+    const pet = selectedPet;
     if (activity === null) activityLoading = true;
     try {
-      const data = await getActivity();
-      activity = data.events || [];
+      const data = await getActivity(pet);
+      if (pet === selectedPet) activity = data.events || [];
       activityError = false;
     } catch (e) {
       activityError = true;
@@ -551,7 +585,8 @@
         at: e.fed_at,
         pending: !e.clip && e.source !== 'admin_wet_food',
         source: e.source,
-        note: e.note
+        note: e.note,
+        pet_id: e.pet_id
       }];
       if (e.clip) {
         lines.push({ kind: 'clip', at: e.clip_ready_at || e.fed_at, clip: e.clip });
@@ -916,7 +951,7 @@
   $: btnLabel = feeding
     ? t.feedBtnFeeding
     : canFeed
-      ? t.feedBtnReady
+      ? selectedPet === 'peanut' ? t.peanutFeedBtnReady : t.feedBtnReady
       : status?.reason === 'fasting'
         ? t.fastingBtn
         : status?.reason === 'wet_food_reserved'
@@ -927,7 +962,7 @@
           ? t.feederOffline
           : status?.reason === 'stream_offline'
             ? t.streamOffline
-            : `${t.feedBtnReady} ${fmt(localSecs, t)}`.trim();
+            : `${selectedPet === 'peanut' ? t.peanutFeedBtnReady : t.feedBtnReady} ${fmt(localSecs, t)}`.trim();
 
   function initCamera() {
     if (!videoRtcEl) return;
@@ -949,7 +984,9 @@
     // doesn't match the real bitstream (SDP says Baseline L3.1, actual is
     // High L5.1) — desktop ignores the mismatch, iOS Safari's MSE doesn't.
     // petkit_h264 is a clean ffmpeg re-encode, self-consistent, iOS-safe.
-    videoRtcEl.src = '/camera/ws?src=petkit_h264';
+    videoRtcEl.src = selectedPet === 'peanut'
+      ? '/camera-peanut/ws?src=peanut_h264'
+      : '/camera/ws?src=petkit_h264';
   }
 
   function refreshCamera() {
@@ -962,6 +999,9 @@
   }
 
   onMount(() => {
+    if (new URLSearchParams(window.location.search).get('pet') === 'peanut') {
+      selectedPet = 'peanut';
+    }
     playMusic();
     document.addEventListener('click', startMusicOnFirstInteraction, true);
     document.addEventListener('visibilitychange', handleMusicVisibilityChange);
@@ -1031,7 +1071,9 @@
       <span class="logo" on:click={onLogoClick}>🐱</span>
       <div class="brand-title">
         <h1>{displayTitle}</h1>
-        <button class="info-btn" on:click={openInfoModal} aria-label={t.infoLabel}>ⓘ</button>
+        {#if selectedPet === 'roll_roll'}
+          <button class="info-btn" on:click={openInfoModal} aria-label={t.infoLabel}>ⓘ</button>
+        {/if}
       </div>
     </div>
     <div class="header-right">
@@ -1055,6 +1097,11 @@
     </div>
   </header>
 
+  <nav class="pet-switch" aria-label="選擇貓咪">
+    <button type="button" class:active={selectedPet === 'roll_roll'} on:click={() => switchPet('roll_roll')}>{t.petRoll}</button>
+    <button type="button" class:active={selectedPet === 'peanut'} on:click={() => switchPet('peanut')}>{t.petPeanut}</button>
+  </nav>
+
   <div class="live-layout">
     <div class="live-main">
       <section class="stage">
@@ -1072,7 +1119,7 @@
         </button>
         <button class="stage-refresh" on:click={refreshCamera} aria-label={t.refreshLabel}>↻</button>
         <div class="stage-watermark">cat.kelvinp.work</div>
-        {#if status?.reason === 'fasting'}
+        {#if selectedPet === 'roll_roll' && status?.reason === 'fasting'}
           <img class="fasting-overlay" src="/fasting-overlay.jpg" alt="節食事態 — Roll Roll 暫停餵食中" />
         {/if}
         <button
@@ -1087,9 +1134,13 @@
 
       <section class="action">
         <p class="hint">
-          {t.hintLine1(status?.cooldown_minutes ?? 120, status?.amount ?? 10)}
-          {t.hintLine2(status?.window?.close ?? '23:59')}
-          {t.hintLine3(status?.window?.open ?? '07:00', status?.window?.close ?? '23:59')}
+          {#if selectedPet === 'peanut'}
+            {t.peanutHint(status?.cooldown_minutes ?? 120, status?.amount ?? 1)}
+          {:else}
+            {t.hintLine1(status?.cooldown_minutes ?? 120, status?.amount ?? 10)}
+            {t.hintLine2(status?.window?.close ?? '23:59')}
+            {t.hintLine3(status?.window?.open ?? '07:00', status?.window?.close ?? '23:59')}
+          {/if}
         </p>
       </section>
     </div>
@@ -1106,7 +1157,7 @@
         {:else if activity && activity.length === 0}
           <p class="activity-state">{t.activityEmpty}</p>
         {:else}
-          {#each activityLines as line (line.kind + line.at)}
+          {#each activityLines as line (line.kind + line.at + (line.pet_id || ''))}
             {#if line.kind === 'clip'}
               <button class="activity-item" on:click={() => (playingClip = line.clip)}>
                 <div class="activity-item-head">
@@ -1129,7 +1180,7 @@
                   {:else if line.source === 'admin_wet_food'}
                     {t.activityWetFoodMsg}
                   {:else}
-                    {t.activityFedMsg}
+                    {selectedPet === 'peanut' ? t.peanutActivityFedMsg : t.activityFedMsg}
                   {/if}
                   {#if line.pending}<span class="activity-pending">{t.activityFedPending}</span>{/if}
                 </div>
@@ -1141,7 +1192,7 @@
     </aside>
   </div>
 
-  {#if adminToken}
+  {#if adminToken && selectedPet === 'roll_roll'}
     <section class="admin-panel">
       {#if status}
         <div class="stat">
@@ -1530,6 +1581,24 @@
 {/if}
 
 <style>
+  .pet-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .pet-switch button {
+    min-height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--card-solid);
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .pet-switch button.active {
+    border-color: var(--accent-strong);
+    background: var(--mint);
+  }
   .music-control {
     position: absolute;
     top: 10px;

@@ -21,7 +21,8 @@ class HAError(Exception):
     """Raised when the Home Assistant call fails."""
 
 
-async def get_feed_history(hours: int = 72, chunk_hours: int = 6) -> list[str]:
+async def get_feed_history(hours: int = 72, chunk_hours: int = 6,
+                           pet_id: str = "roll_roll") -> list[str]:
     """Return PetKit's own feed-event timestamps (HK-local, naive ISO
     strings) derived from the times-dispensed counter's history, newest
     first.
@@ -38,6 +39,9 @@ async def get_feed_history(hours: int = 72, chunk_hours: int = 6) -> list[str]:
         raise HAError("HA_TOKEN is not configured")
 
     headers = {"Authorization": f"Bearer {s.ha_token}"}
+    counter_entity = (
+        s.peanut_feed_counter_entity if pet_id == "peanut" else _FEED_COUNT_ENTITY
+    )
     raw: set[tuple[str, str]] = set()
 
     async with httpx.AsyncClient(timeout=10.0) as client:
@@ -51,7 +55,7 @@ async def get_feed_history(hours: int = 72, chunk_hours: int = 6) -> list[str]:
                     url,
                     headers=headers,
                     params={
-                        "filter_entity_id": _FEED_COUNT_ENTITY,
+                        "filter_entity_id": counter_entity,
                         "end_time": chunk_end.isoformat(),
                     },
                 )
@@ -91,7 +95,7 @@ async def get_feed_history(hours: int = 72, chunk_hours: int = 6) -> list[str]:
     return sorted(events, reverse=True)
 
 
-async def dispense(amount: int) -> None:
+async def dispense(amount: int, pet_id: str = "roll_roll") -> None:
     """Set the PetKit manual-feed text entity, which triggers dispensing."""
     s = get_settings()
     if not s.ha_token:
@@ -102,7 +106,8 @@ async def dispense(amount: int) -> None:
         "Authorization": f"Bearer {s.ha_token}",
         "Content-Type": "application/json",
     }
-    payload = {"entity_id": s.ha_feed_entity, "value": str(amount)}
+    entity = s.peanut_feed_entity if pet_id == "peanut" else s.ha_feed_entity
+    payload = {"entity_id": entity, "value": str(amount)}
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
@@ -159,6 +164,22 @@ async def _check_online() -> bool:
             )
         return resp.status_code < 400
     except httpx.RequestError:
+        return False
+
+
+async def peanut_device_online() -> bool:
+    """Check the Gemini 2 itself, not only the Home Assistant API."""
+    s = get_settings()
+    if not s.ha_token:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                f"{s.ha_url.rstrip('/')}/api/states/sensor.yumshare_dual_hopper_2_device_status",
+                headers={"Authorization": f"Bearer {s.ha_token}"},
+            )
+        return resp.status_code == 200 and resp.json().get("state", "").startswith("online")
+    except (httpx.RequestError, ValueError):
         return False
 
 

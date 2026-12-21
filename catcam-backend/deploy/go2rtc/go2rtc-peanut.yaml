@@ -1,0 +1,14 @@
+api:
+  listen: "127.0.0.1:1985"
+
+rtsp:
+  listen: "127.0.0.1:8555"
+
+webrtc:
+  listen: ""
+
+streams:
+  peanut: webrtc:http://127.0.0.1:8099/api/petkit/whep_direct/100085443
+  # Keep the new feeder isolated from Roll Roll's 24/7 go2rtc instance.
+  # VAAPI re-encoding makes the WHEP video playable through iOS MSE.
+  peanut_h264: exec:ffmpeg -hide_banner -v error -fflags nobuffer -flags low_delay -i http://127.0.0.1:1985/api/stream.mp4?src=peanut -vaapi_device /dev/dri/renderD128 -vf "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf:fontsize=44:fontcolor=white:shadowcolor=black@0.8:shadowx=2:shadowy=2:x=20:y=80:text='%{localtime\:%Y-%m-%d %X}',format=nv12,hwupload" -c:v h264_vaapi -g 50 -bf 0 -an -user_agent ffmpeg/go2rtc -rtsp_transport tcp -f rtsp {output}

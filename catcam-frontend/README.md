@@ -1,6 +1,6 @@
 # CatCam 前端（SvelteKit 靜態網站）
 
-純前端 SPA（繁中／英文雙語切換）：直播畫面、狀態、一個「餵貓」大掣，以及一個
+純前端 SPA（繁中／英文雙語切換）：可切換 Roll Roll／花生直播、狀態、餵食按鈕、動態及錄影，以及
 隱藏管理通道（連按 logo 5 次），讓主人繞過冷卻時間。建置結果是靜態檔案，
 毋須 Node runtime；Caddy 會同時提供靜態檔案、反向代理後端 API，以及代理
 go2rtc 嘅直播串流。
@@ -13,6 +13,11 @@ go2rtc 嘅直播串流。
         │  /admin/fasting/clear /admin/history /recordings /activity → reverse_proxy 127.0.0.1:8080（FastAPI 後端）
         ├─ /clips/*                                                → 靜態檔（FastAPI 寫落去嘅 60 秒餵食片，唔經後端）
         └─ /camera/*                                                → reverse_proxy 127.0.0.1:1984（go2rtc，rewrite 做 /api/*）
+
+花生分頁使用 `/pets/peanut/status|feed|activity|recordings` API，直播經
+`/camera-peanut/ws?src=peanut_h264` 到獨立 go2rtc `:1985`。Preview 的按鈕只寫入
+隔離資料庫；花生與 Roll Roll 倒數互不影響，沿用同一 Admin Cooldown 分鐘數。
+正式站的新機出糧及錄影仍待受控驗收。
 ```
 
 ## 背景音樂

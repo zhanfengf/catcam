@@ -34,9 +34,24 @@ class AdminCooldownDbTests(unittest.IsolatedAsyncioTestCase):
         db.record_feed(initial, "visitor", 10)
         db.record_feed(forced, "admin:owner", 10, source="admin")
         self.assertEqual(db.get_last_fed_at(), forced)
-
         db.record_feed(simulated, "admin_test:owner", 10, source="admin_test")
         self.assertEqual(db.get_last_fed_at(), forced)
+
+    def test_peanut_dispense_does_not_reset_roll_roll_cooldown_or_alert(self):
+        roll_meal = datetime(2026, 12, 21, 12, 0, tzinfo=HK)
+        peanut_meal = roll_meal + timedelta(minutes=20)
+        db.record_feed(roll_meal, "visitor", 10)
+        db.add_feed_event(roll_meal, pet_id="roll_roll")
+        db.record_feed(peanut_meal, "visitor", 1, pet_id="peanut")
+        db.add_feed_event(peanut_meal, pet_id="peanut")
+
+        self.assertEqual(db.get_last_fed_at(), roll_meal)
+        self.assertEqual(db.get_last_fed_at("peanut"), peanut_meal)
+        self.assertEqual(db.get_latest_feed_event()["fed_at"], roll_meal.isoformat())
+        self.assertEqual(db.count_feeds_today(roll_meal.replace(hour=0, minute=0)), 1)
+        self.assertEqual(db.count_feeds_today(roll_meal.replace(hour=0, minute=0), "peanut"), 1)
+        self.assertEqual(len(db.get_feed_events(roll_meal, "roll_roll")), 1)
+        self.assertEqual(len(db.get_feed_events(roll_meal, "peanut")), 1)
 
     def test_dynamic_cooldown_falls_back_then_persists(self):
         self.assertEqual(db.get_cooldown_minutes(120), 120)
@@ -275,6 +290,7 @@ class AdminCooldownDbTests(unittest.IsolatedAsyncioTestCase):
             "clip_ready_at": None,
             "source": "admin_wet_food",
             "note": None,
+            "pet_id": "roll_roll",
         })
 
     def test_latest_feed_event_uses_newest_timestamp_from_every_source(self):
@@ -556,7 +572,7 @@ class RecorderNotificationTests(unittest.IsolatedAsyncioTestCase):
                 notify_auto_feeds=True,
             )
 
-            async def create_clip(final_path, _seconds):
+            async def create_clip(final_path, _seconds, _pet_id):
                 final_path.write_bytes(b"test mp4")
 
             with (

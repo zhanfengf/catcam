@@ -20,18 +20,22 @@ _POLL_SECONDS = 10
 
 FILENAME_FMT = "%Y-%m-%d_%H%M%S"
 
-_task: asyncio.Task | None = None
+_tasks: dict[str, asyncio.Task] = {}
 
 
-def recordings_dir() -> Path:
+def recordings_dir(pet_id: str = "roll_roll") -> Path:
     d = Path(get_settings().recordings_dir)
+    if pet_id == "peanut":
+        d = d / "peanut"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-async def _get_times_dispensed(client: httpx.AsyncClient) -> int | None:
+async def _get_times_dispensed(client: httpx.AsyncClient,
+                               pet_id: str = "roll_roll") -> int | None:
     s = get_settings()
-    url = f"{s.ha_url.rstrip('/')}/api/states/{_FEED_COUNT_ENTITY}"
+    entity = s.peanut_feed_counter_entity if pet_id == "peanut" else _FEED_COUNT_ENTITY
+    url = f"{s.ha_url.rstrip('/')}/api/states/{entity}"
     headers = {"Authorization": f"Bearer {s.ha_token}"}
     try:
         resp = await client.get(url, headers=headers, timeout=10.0)
@@ -45,12 +49,13 @@ async def _get_times_dispensed(client: httpx.AsyncClient) -> int | None:
         return None
 
 
-async def _notify_visitor_feed(when: datetime, visitor: dict, clip_name: str | None) -> None:
+async def _notify_visitor_feed(when: datetime, visitor: dict, clip_name: str | None,
+                               pet_id: str = "roll_roll") -> None:
     s = get_settings()
     ip = visitor.get("ip") or "?"
     country = visitor.get("country") or "?"
     lines = [
-        "🍚 有訪客餵咗 Roll Roll",
+        f"🍚 有訪客餵咗 {'花生' if pet_id == 'peanut' else 'Roll Roll'}",
         f"🕐 {when.strftime('%Y-%m-%d %H:%M')}",
         f"🌐 {ip} · {country}",
     ]
@@ -81,9 +86,10 @@ async def _record_clip(
     when: datetime,
     visitor: dict | None = None,
     source: str = "visitor",
+    pet_id: str = "roll_roll",
 ) -> None:
     s = get_settings()
-    final_path = recordings_dir() / (when.strftime(FILENAME_FMT) + ".mp4")
+    final_path = recordings_dir(pet_id) / (when.strftime(FILENAME_FMT) + ".mp4")
 
     # wait for the 24/7 ring buffer to actually have footage past `when` —
     # the pre-roll segments covering before `when` already exist by now,
@@ -92,7 +98,7 @@ async def _record_clip(
 
     splice_start = when - timedelta(seconds=s.pre_roll_seconds)
     splice_end = when + timedelta(seconds=s.post_roll_seconds)
-    segments = buffer.segments_covering(splice_start, splice_end)
+    segments = buffer.segments_covering(splice_start, splice_end, pet_id)
 
     if not segments:
         # buffer empty/not running (e.g. just after a restart, before the
@@ -100,7 +106,7 @@ async def _record_clip(
         # so a feed event never silently produces nothing, just without
         # the pre-roll
         logger.warning("recorder: no buffer segments covering %s, falling back to live export", when)
-        await _record_clip_live_export(final_path, s.recording_seconds)
+        await _record_clip_live_export(final_path, s.recording_seconds, pet_id)
     else:
         # segments are whole 5s chunks, so concatenating them raw would
         # start the clip at the start of whichever segment happens to
@@ -114,8 +120,8 @@ async def _record_clip(
         offset = max(0.0, (splice_start - first_stamp).total_seconds())
         duration = s.pre_roll_seconds + s.post_roll_seconds
 
-        list_path = recordings_dir() / f".{final_path.name}.txt"
-        concat_raw = recordings_dir() / f".{final_path.name}.raw.mp4"
+        list_path = recordings_dir(pet_id) / f".{final_path.name}.txt"
+        concat_raw = recordings_dir(pet_id) / f".{final_path.name}.raw.mp4"
         list_path.write_text("".join(f"file '{p.resolve()}'\n" for p in segments))
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -142,8 +148,8 @@ async def _record_clip(
     if final_path.exists():
         # phase 2 of the activity feed — attach the finished clip to the "fed"
         # event already logged at detection time in _poll_loop
-        clip_name = final_path.name
-        db.set_feed_event_clip(when, clip_name, datetime.now(tz()))
+        clip_name = f"peanut/{final_path.name}" if pet_id == "peanut" else final_path.name
+        db.set_feed_event_clip(when, clip_name, datetime.now(tz()), pet_id)
         _cleanup_old()
     else:
         logger.warning("recorder: no clip produced for trigger at %s", when)
@@ -152,26 +158,29 @@ async def _record_clip(
     # carries a ready-to-play clip. Visitor alerts include IP/country; an
     # auto-feed alert deliberately has no IP because no visitor triggered it.
     if visitor and get_settings().notify_visitor_feeds:
-        await _notify_visitor_feed(when, visitor, clip_name)
+        await _notify_visitor_feed(when, visitor, clip_name, pet_id)
     elif source == "auto" and get_settings().notify_auto_feeds:
         await _notify_auto_feed(when, clip_name)
 
 
-async def _record_clip_live_export(final_path: Path, seconds: int) -> None:
+async def _record_clip_live_export(final_path: Path, seconds: int,
+                                   pet_id: str = "roll_roll") -> None:
     raw_path = final_path.with_suffix(".part")
-    url = f"http://127.0.0.1:1984/api/stream.mp4?src=petkit_h264&duration={seconds}"
+    stream = "peanut_h264" if pet_id == "peanut" else "petkit_h264"
+    api_port = 1985 if pet_id == "peanut" else 1984
+    url = f"http://127.0.0.1:{api_port}/api/stream.mp4?src={stream}&duration={seconds}"
     timeout = httpx.Timeout(10.0, read=seconds + 15)
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             async with client.stream("GET", url) as resp:
                 if resp.status_code >= 400:
-                    logger.warning("recorder: live export got HTTP %s from petkit_h264", resp.status_code)
+                    logger.warning("recorder: live export got HTTP %s from %s", resp.status_code, stream)
                     return
                 with open(raw_path, "wb") as f:
                     async for chunk in resp.aiter_bytes():
                         f.write(chunk)
     except httpx.RequestError as e:
-        logger.warning("recorder: live export request to petkit_h264 failed: %s", e)
+        logger.warning("recorder: live export request to %s failed: %s", stream, e)
         raw_path.unlink(missing_ok=True)
         return
 
@@ -193,35 +202,39 @@ async def _record_clip_live_export(final_path: Path, seconds: int) -> None:
 def _cleanup_old() -> None:
     cutoff = datetime.now(tz()) - timedelta(days=get_settings().recording_retention_days)
     db.prune_feed_events(cutoff)
-    for f in recordings_dir().glob("*.mp4"):
-        try:
-            stamp = datetime.strptime(f.stem, FILENAME_FMT).replace(tzinfo=tz())
-        except ValueError:
-            continue
-        if stamp < cutoff:
-            f.unlink(missing_ok=True)
+    for pet_id in ("roll_roll", "peanut"):
+        for f in recordings_dir(pet_id).glob("*.mp4"):
+            try:
+                stamp = datetime.strptime(f.stem, FILENAME_FMT).replace(tzinfo=tz())
+            except ValueError:
+                continue
+            if stamp < cutoff:
+                f.unlink(missing_ok=True)
 
     # orphaned downloads from a crash mid-recording — anything older than
     # one poll+remux cycle is definitely stale, not an in-progress one
     part_cutoff = datetime.now(tz()) - timedelta(minutes=10)
-    for f in recordings_dir().glob("*.part"):
-        if datetime.fromtimestamp(f.stat().st_mtime, tz()) < part_cutoff:
-            f.unlink(missing_ok=True)
+    for pet_id in ("roll_roll", "peanut"):
+        for f in recordings_dir(pet_id).glob("*.part"):
+            if datetime.fromtimestamp(f.stat().st_mtime, tz()) < part_cutoff:
+                f.unlink(missing_ok=True)
 
 
-def list_recordings() -> list[dict]:
+def list_recordings(pet_id: str = "roll_roll") -> list[dict]:
     items = []
-    for f in recordings_dir().glob("*.mp4"):
+    for f in recordings_dir(pet_id).glob("*.mp4"):
         try:
             stamp = datetime.strptime(f.stem, FILENAME_FMT).replace(tzinfo=tz())
         except ValueError:
             continue
-        items.append({"filename": f.name, "recorded_at": stamp.isoformat()})
+        filename = f"peanut/{f.name}" if pet_id == "peanut" else f.name
+        items.append({"filename": filename, "recorded_at": stamp.isoformat(),
+                      "pet_id": pet_id})
     items.sort(key=lambda x: x["recorded_at"], reverse=True)
     return items
 
 
-def _resolve_feed_source(when: datetime) -> tuple[str, str | None, dict | None]:
+def _resolve_feed_source(when: datetime, pet_id: str = "roll_roll") -> tuple[str, str | None, dict | None]:
     """Consume pending trigger metadata for one detected PetKit dispense.
 
     Auto-feed wins first because it carries a window note; an owner force-feed
@@ -229,42 +242,43 @@ def _resolve_feed_source(when: datetime) -> tuple[str, str | None, dict | None]:
     else keeps the historical ``visitor`` fallback used for PetKit app and
     physical-button dispenses.
     """
-    auto_window = db.pop_auto_feed_pending(when, 90)
-    if auto_window:
-        return "auto", auto_window, None
-    if db.pop_admin_feed_pending(when, 90):
-        return "admin", None, None
-    if db.pop_admin_test_pending(when, 90):
-        return "admin_test", None, None
-    visitor = db.pop_visitor_feed_pending(when, 90)
+    if pet_id == "roll_roll":
+        auto_window = db.pop_auto_feed_pending(when, 90)
+        if auto_window:
+            return "auto", auto_window, None
+        if db.pop_admin_feed_pending(when, 90):
+            return "admin", None, None
+        if db.pop_admin_test_pending(when, 90):
+            return "admin_test", None, None
+    visitor = db.pop_visitor_feed_pending(when, 90, pet_id)
     if visitor:
         return "visitor", None, visitor
     return "petkit", None, None
 
 
-def _record_detected_feed(when: datetime) -> tuple[str, str | None, dict | None]:
+def _record_detected_feed(when: datetime, pet_id: str = "roll_roll") -> tuple[str, str | None, dict | None]:
     """Persist one counter-detected dispense and return its trigger metadata."""
-    source, note, visitor = _resolve_feed_source(when)
+    source, note, visitor = _resolve_feed_source(when, pet_id)
     if source == "petkit":
         # App, physical-button and PetKit schedule dispenses are real meals.
         # They do not belong in website feed_log, but they do restart the
         # public cooldown from detection time.
-        db.set_last_fed_at(when)
-    db.add_feed_event(when, source=source, note=note)
-    if source == "petkit":
+        db.set_last_fed_at(when, pet_id)
+    db.add_feed_event(when, source=source, note=note, pet_id=pet_id)
+    if source == "petkit" and pet_id == "roll_roll":
         from . import wet_reservation
         wet_reservation.complete_or_cancel_for_feed(when, "petkit")
     return source, note, visitor
 
 
-async def _poll_loop() -> None:
+async def _poll_loop(pet_id: str) -> None:
     async with httpx.AsyncClient() as client:
         # baseline on startup — don't treat whatever today's count already
         # is as a brand-new event
-        last_val = await _get_times_dispensed(client)
+        last_val = await _get_times_dispensed(client, pet_id)
         while True:
             await asyncio.sleep(_POLL_SECONDS)
-            val = await _get_times_dispensed(client)
+            val = await _get_times_dispensed(client, pet_id)
             if val is None:
                 continue
             if last_val is not None and val > last_val:
@@ -273,18 +287,18 @@ async def _poll_loop() -> None:
                 # site can show it ~1 min before the clip finishes rendering.
                 # if the scheduler just dispensed (marker set <90s ago), tag
                 # this event as that auto-feed so the feed shows the 🤖 line
-                source, note, visitor = _record_detected_feed(when)
-                asyncio.create_task(_record_clip(when, visitor, source))
+                source, note, visitor = _record_detected_feed(when, pet_id)
+                asyncio.create_task(_record_clip(when, visitor, source, pet_id))
             last_val = val
 
 
 def start() -> None:
-    global _task
     if not get_settings().ha_token:
         return
-    _task = asyncio.create_task(_poll_loop())
+    for pet_id in ("roll_roll", "peanut"):
+        _tasks[pet_id] = asyncio.create_task(_poll_loop(pet_id))
 
 
 def stop() -> None:
-    if _task:
-        _task.cancel()
+    for task in _tasks.values():
+        task.cancel()

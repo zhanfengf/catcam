@@ -63,7 +63,7 @@ def next_feed_at(
     return next_window_open(candidate)
 
 
-def build_status(last_fed_at: datetime | None) -> dict:
+def build_status(last_fed_at: datetime | None, pet_id: str = "roll_roll") -> dict:
     s = get_settings()
     n = now()
     cooldown = current_cooldown_minutes()
@@ -84,7 +84,7 @@ def build_status(last_fed_at: datetime | None) -> dict:
     # A one-off wet-food booking blocks public kibble during its preparation
     # and meal window. Import here to keep the time helpers independent.
     from . import wet_reservation
-    reservation = wet_reservation.active_at(n)
+    reservation = wet_reservation.active_at(n) if pet_id == "roll_roll" else None
     wet_food_starts_at = None
     seconds_until_wet_food = None
     seconds_until_wet_food_end = None
@@ -100,9 +100,10 @@ def build_status(last_fed_at: datetime | None) -> dict:
         nxt = next_window_open(max(nxt, wet_food_ends_at))
 
     return {
+        "pet_id": pet_id,
         "can_feed": can_feed,
         "reason": reason,
-        "amount": s.feed_amount,
+        "amount": s.peanut_feed_portions if pet_id == "peanut" else s.feed_amount,
         "cooldown_minutes": cooldown,
         "window": {
             "open": s.open_time,

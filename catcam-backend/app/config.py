@@ -17,9 +17,15 @@ class Settings(BaseSettings):
     ha_url: str = ""
     ha_token: str = ""
     ha_feed_entity: str = "text.zhi_ma_guan_jia_manual_feed"
+    peanut_feed_entity: str = "text.yumshare_dual_hopper_2_manual_feed_hopper_1"
+    peanut_feed_counter_entity: str = "sensor.yumshare_dual_hopper_2_times_dispensed"
+    peanut_camera_entity: str = "camera.yumshare_dual_hopper_2"
+    peanut_device_id: int = 100085443
 
 
     feed_amount: int = 10
+    # Gemini 2 accepts a count of portions (1–10), not the Solo's gram value.
+    peanut_feed_portions: int = Field(default=1, ge=1, le=10)
     cooldown_minutes: int = Field(default=120, ge=120, le=240)
     open_time: str = "07:00"
     close_time: str = "23:59"

@@ -26,16 +26,23 @@ go2rtc (WebSocket + MSE)  ──►  Home Assistant WHEP  ──►  📷 PetKit
 「模擬環境」警告。直播可共用唯讀 go2rtc 畫面，但任何 Preview endpoint 都沒有
 控制真實餵食機的路徑。
 
-### 雙貓擴充規劃（尚未開發）
+### 雙貓擴充（Preview 測試中）
+
+Preview 現可切換 Roll Roll／花生直播、餵食按鈕、餵食動態及錄影清單。花生使用
+Gemini 2 的 **1 號糧倉，每次 1 份**；兩隻貓各有自己的最後餵食時間及倒數，
+但共用 Admin 設定的 Cooldown 分鐘數（目前 180 分鐘）與公開時段。
+花生機的出糧只記作「花生餵食機出糧」，不表示花生實際吃下該份食物。
+Preview 的花生餵食只寫入隔離資料庫，不會叫真機出糧。
 
 - [x] 第二部餵食機預定放在房內，供花生上班期間獨立使用；夜間 Roll Roll 與花生都在房內，但 Roll Roll 不需要夜間自動出糧。
 - [x] 花生的餵食機須接入 CatCam，提供獨立直播、錄影、訪客出糧按鈕及餵食動態；現有房外機繼續供 Roll Roll 使用。
 - [x] **選定 PETKIT YumShare Gemini 2 為房內機的 CatCam 擴充目標型號**，原因是共用碗較闊，可能讓兩隻貓同時進食。它的雙糧桶並非兩個獨立碗；無論實際是哪隻貓吃到，房內機出糧在 CatCam **只歸類為花生餵食機出糧**，不據此宣稱花生實際吃下多少，也不記作 Roll Roll 房外機出糧。
 - [x] Admin 日後可為某筆房內出糧紀錄**後加**「Roll Roll 亦有食」標記，原本花生出糧紀錄保留。這只是事後補註：不重新出糧、不增加另一筆實際出糧事件或影片，亦**不更新 Roll Roll 的 Cooldown**。須保留標記時間及可撤銷；會否影響 Roll Roll 的 5 小時冇食提醒尚待決定。
-- [ ] 核對 Gemini 2 對應型號與 Home Assistant 整合的支援版本；先在 Home Assistant 單獨驗證手動出糧、出糧計數及直播，再於隔離 Preview 驗證 CatCam 的模擬流程和錄影邏輯，最後才做受控實機驗收及正式接入。現有社群整合已有雙糧桶出糧及鏡頭路徑；[整合 Issue #243](https://github.com/Jezza34000/homeassistant_petkit/issues/243) 的後續診斷認為部分直播黑畫面／斷流與受限 NAT／UDP 網絡及 go2rtc 上游 WebRTC 未使用 Agora 動態 TURN 有關，並非證明 Gemini 2 硬件有故障。這個風險只可作接入測試項目，不代表新機在本地環境一定會遇到。CatCam 目前仍只支援一部餵食機。Preview 按既有設計不能控制真實餵食機。
+- [ ] Preview 的模擬餵食與新機畫面已驗證；正式版仍須部署及做受控實機驗收，尤其確認 1 號糧倉出糧後計數增加、事件與錄影歸花生。現有社群整合已有雙糧桶出糧及鏡頭路徑；[整合 Issue #243](https://github.com/Jezza34000/homeassistant_petkit/issues/243) 的後續診斷認為部分直播黑畫面／斷流與受限 NAT／UDP 網絡及 go2rtc 上游 WebRTC 未使用 Agora 動態 TURN 有關，不代表新機硬件有故障。
 - [x] 2026-12-21：新機已在 PETKIT App 配對至舊機同一帳戶；區網 IP `192.168.99.224` 可連通，MAC `fc:37:6d:05:7f:fe`。Home Assistant 的 PETKIT 整合為 1.27.0；重新載入後，裝置登錄及實體仍只見舊機。尚未驗證新機出糧、直播或錄影，亦未接入 CatCam。
 - [x] 2026-12-21：Home Assistant VM 111 已建立快照 `pre-petkit-130-20261221-202008`，PETKIT 整合由 1.27.0 更新至 1.30.0 並重啟 Home Assistant；舊機實體已恢復。以整合所用帳戶唯讀查詢 PETKIT 雲端，帳戶裝置清單仍只回傳舊機 `100033318`（`d4h`），沒有 Gemini 2。整合設定的 `AE` 與 `HK` 屬同一亞洲伺服器；須先核對 App 的新機帳戶／家庭歸屬，才可繼續實機驗證。未曾觸發新機出糧。
 - [x] 2026-12-21 稍後：新機已出現在同一個 Home Assistant PETKIT 服務內，顯示為「小櫻管家／Yumshare Dual-Hopper With Camera」；API 核對 `sensor.yumshare_dual_hopper_2_device_status=online_ac`、`camera.yumshare_dual_hopper_2=streaming`，另有 1 號及 2 號糧倉各自的 `text.yumshare_dual_hopper_2_manual_feed_hopper_1`／`_2`。先前雲端查詢只見舊機是當時觀察，不再是目前狀態；尚未實測新機直播畫面或實際出糧，CatCam 亦未接入新機。
+- [x] 2026-12-21：Preview 已接入新機唯讀直播；獨立 go2rtc 可讀出 1728×1080 H.264 畫面。模擬 `POST /pets/peanut/feed` 回傳 200，新增花生 `feed_log`／`feed_event` 並開始倒數，Roll Roll 的 `last_fed_at` 前後相同。Home Assistant 唯讀核對花生 `times_dispensed=0`、1 號糧倉手動出糧實體及相機均存在；未對真機送出出糧指令。
 - [ ] 設計兩部機各自的訪客規則、Cooldown、餵食紀錄與錄影來源；處理朝早房門未開時 Roll Roll 暫時去不到房外機的情況，避免網站記錄了出糧但貓未能即時吃到。
 
 ## 製作原因
@@ -56,7 +63,7 @@ go2rtc (WebSocket + MSE)  ──►  Home Assistant WHEP  ──►  📷 PetKit
 ## 餵食規則
 
 - **憑連結使用**：毋須登入。
-- **共用 cooldown**：Admin 可在秘密通道設定 120–240 分鐘；所有訪客共用同一值。
+- **每隻貓各自倒數**：Admin 設定一個 120–240 分鐘值，兩隻貓沿用同一分鐘數，但各自記錄最後出糧時間；同一隻貓的所有訪客共用該貓倒數。
 - **開放時間**：香港時間 07:00–23:59。
 - **固定份量**：每次出一份標準份量。
 - **每個 IP 防洗版**：阻止單一用戶短時間內重複呼叫 endpoint，與餵食配額分開計算。
@@ -68,6 +75,7 @@ go2rtc (WebSocket + MSE)  ──►  Home Assistant WHEP  ──►  📷 PetKit
 | 功能 | API | 主要規則 |
 | --- | --- | --- |
 | 訪客餵食 | `POST /feed` | 受開放時間及目前 cooldown 限制 |
+| 訪客餵花生 | `POST /pets/peanut/feed` | 同樣受公開時段及花生獨立倒數限制；只用 Gemini 2 的 1 號糧倉 |
 | Admin 強制餵食 | `POST /admin/feed` | 繞過限制；成功後重設目前 cooldown |
 | Admin 模擬出糧 | `POST /admin/feed-test` | 繞過限制；不改 cooldown |
 | Admin 餵罐罐 | `POST /admin/wet-food` | 繞過限制；重設目前 cooldown，但不出糧、不錄影 |
