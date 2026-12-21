@@ -1,5 +1,5 @@
 <script>
-  import { onMount, onDestroy, afterUpdate } from 'svelte';
+  import { onMount, onDestroy, afterUpdate, tick } from 'svelte';
   import '../app.css';
   import { getStatus, feed, adminFeed, adminFeedTest, adminWetFood, adminGetWetReservation, adminSaveWetReservation, adminCancelWetReservation, adminSetAnnouncement, adminSetCooldown, adminSetAutoFeed, adminSetFasting, adminClearFasting, adminHistory, getRecordings, getActivity } from '$lib/api.js';
   import { VideoRTC } from '$lib/video-rtc.js';
@@ -24,6 +24,9 @@
   const translations = {
     zh: {
       title: 'Roll Roll直播',
+      homeTitle: 'Roll Roll 同花生直播',
+      bothCameras: '雙鏡頭',
+      openCamera: (name) => `放大 ${name} 直播`,
       peanutTitle: '花生直播',
       petRoll: 'Roll Roll',
       petPeanut: '花生',
@@ -161,6 +164,9 @@
     en: {
       title: 'Roll Roll Live',
       peanutTitle: 'Peanut Live',
+      homeTitle: 'Roll Roll & Peanut Live',
+      bothCameras: 'Both cameras',
+      openCamera: (name) => `Open ${name} live view`,
       petRoll: 'Roll Roll',
       petPeanut: 'Peanut',
       peanutFeedBtnReady: '🍚 Feed Peanut',
@@ -314,6 +320,9 @@
   }
 
   let videoRtcEl;
+  let overviewRollRtcEl;
+  let overviewPeanutRtcEl;
+  let overviewConnected = { roll_roll: false, peanut: false };
   let musicEl;
   let musicPlaying = false;
   let musicAutoStartPending = true;
@@ -381,13 +390,12 @@
     }
   }
 
-  let selectedPet = 'roll_roll';
+  let selectedPet = null;
   let status = null;
+  let overviewStatus = { roll_roll: null, peanut: null };
   let localWetSecs = 0;
   let localWetEndSecs = 0;
-  $: displayTitle = status?.preview_mode
-    ? `${selectedPet === 'peanut' ? t.peanutTitle : t.title}(dev)`
-    : selectedPet === 'peanut' ? t.peanutTitle : t.title;
+  $: displayTitle = `${selectedPet === null ? t.homeTitle : selectedPet === 'peanut' ? t.peanutTitle : t.title}${status?.preview_mode ? '(dev)' : ''}`;
   let feeding = false;
   let localSecs = 0;
   let toast = null;
@@ -453,13 +461,20 @@
   async function refresh() {
     const pet = selectedPet;
     try {
+      if (pet === null) {
+        const [roll, peanut] = await Promise.all([getStatus('roll_roll'), getStatus('peanut')]);
+        if (selectedPet !== null) return;
+        overviewStatus = { roll_roll: roll, peanut };
+        status = roll;
+        return;
+      }
       const result = await getStatus(pet);
       if (pet !== selectedPet) return;
       status = result;
       localSecs = status.seconds_until_next ?? 0;
       localWetSecs = status.seconds_until_wet_food ?? 0;
       localWetEndSecs = status.seconds_until_wet_food_end ?? 0;
-      if (adminToken) loadWetReservations();
+      if (adminToken && pet === 'roll_roll') loadWetReservations();
     } catch (e) {
       showToast('err', t.connErr);
     }
@@ -487,16 +502,17 @@
     await loadActivity();
   }
 
-  function switchPet(pet) {
+  async function switchPet(pet) {
     if (pet === selectedPet || feeding) return;
     selectedPet = pet;
     status = null;
     activity = null;
     recordings = null;
     cameraConnected = false;
-    refreshCamera();
+    await tick();
+    initCamera();
     refresh();
-    loadActivity();
+    if (pet !== null) loadActivity();
   }
 
   // tr is passed explicitly (not read from the closed-over `t`) so Svelte's
@@ -964,29 +980,38 @@
             ? t.streamOffline
             : `${selectedPet === 'peanut' ? t.peanutFeedBtnReady : t.feedBtnReady} ${fmt(localSecs, t)}`.trim();
 
-  function initCamera() {
-    if (!videoRtcEl) return;
+  function configureCamera(el, src) {
+    if (!el) return;
     if (!customElements.get('video-rtc')) {
       customElements.define('video-rtc', CatCamVideo);
     }
     // webrtc/mjpeg dropped: webrtc media can't cross the Cloudflare Tunnel
     // (HTTP-only), and go2rtc's HLS here is a fixed 2-segment window that
     // can't absorb tunnel latency. mse (WebSocket) is what actually works.
-    videoRtcEl.mode = 'mse,hls';
+    el.mode = 'mse,hls';
     // iOS Safari's ManagedMediaSource stays suspended (black frame, no error)
     // unless the video element has autoplay+muted — go2rtc's component doesn't
     // set these itself. Apple's own MMS reference code sets both explicitly.
-    if (videoRtcEl.video) {
-      videoRtcEl.video.autoplay = true;
-      videoRtcEl.video.muted = true;
+    if (el.video) {
+      el.video.autoplay = true;
+      el.video.muted = true;
     }
     // petkit_h264, not petkit: go2rtc's raw WHEP pull declares a codec that
     // doesn't match the real bitstream (SDP says Baseline L3.1, actual is
     // High L5.1) — desktop ignores the mismatch, iOS Safari's MSE doesn't.
     // petkit_h264 is a clean ffmpeg re-encode, self-consistent, iOS-safe.
-    videoRtcEl.src = selectedPet === 'peanut'
-      ? '/camera-peanut/ws?src=peanut_h264'
-      : '/camera/ws?src=petkit_h264';
+    el.src = src;
+  }
+
+  function initCamera() {
+    if (selectedPet === null) {
+      configureCamera(overviewRollRtcEl, '/camera/ws?src=petkit_h264');
+      configureCamera(overviewPeanutRtcEl, '/camera-peanut/ws?src=peanut_h264');
+    } else {
+      configureCamera(videoRtcEl, selectedPet === 'peanut'
+        ? '/camera-peanut/ws?src=peanut_h264'
+        : '/camera/ws?src=petkit_h264');
+    }
   }
 
   function refreshCamera() {
@@ -996,6 +1021,12 @@
 
   function checkCameraConnection() {
     cameraConnected = videoRtcEl?.wsState === WebSocket.OPEN;
+    if (selectedPet === null) {
+      overviewConnected = {
+        roll_roll: overviewRollRtcEl?.wsState === WebSocket.OPEN,
+        peanut: overviewPeanutRtcEl?.wsState === WebSocket.OPEN
+      };
+    }
   }
 
   onMount(() => {
@@ -1010,7 +1041,7 @@
     if (adminToken) loadHistory();
     if (adminToken) loadWetReservations();
     refresh();
-    loadActivity();
+    if (selectedPet !== null) loadActivity();
     pollTimer = setInterval(refresh, 15000);
     // a fresh clip only lands ~1 min after a feed (post-roll + ffmpeg), so a
     // slower 30s cadence is plenty and keeps /recordings cheap
@@ -1029,7 +1060,7 @@
         offlineRefreshTick = 0;
       }
     }, 1000);
-    initCamera();
+    tick().then(initCamera);
     cameraCheckTimer = setInterval(checkCameraConnection, 3000);
   });
 
@@ -1044,6 +1075,8 @@
     clearTimeout(toastTimer);
     clearTimeout(secretTapTimer);
     videoRtcEl?.disconnectedCallback?.();
+    overviewRollRtcEl?.disconnectedCallback?.();
+    overviewPeanutRtcEl?.disconnectedCallback?.();
   });
 </script>
 
@@ -1054,7 +1087,7 @@
 <main>
   <audio
     bind:this={musicEl}
-    src="/music/warm-memory-10-percent.mp3"
+    src="/music/city-summer-10-percent.mp3"
     loop
     preload="auto"
     on:play={() => (musicPlaying = true)}
@@ -1064,7 +1097,7 @@
   {#if status?.preview_mode}
     <div class="preview-banner" role="status">{t.previewBanner}</div>
   {/if}
-  <header>
+  <header class:overview-header={selectedPet === null}>
     <div class="brand">
       <!-- svelte-ignore a11y-click-events-have-key-events -->
       <!-- svelte-ignore a11y-no-static-element-interactions -->
@@ -1077,6 +1110,14 @@
       </div>
     </div>
     <div class="header-right">
+      {#if selectedPet === null}
+        <button class="music-control header-music-control" type="button" on:click={toggleMusic} aria-label={musicPlaying ? t.musicPause : t.musicPlay} title={musicPlaying ? t.musicPause : t.musicPlay} aria-pressed={musicPlaying}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+            {#if musicPlaying}<path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M18.5 5.5a9 9 0 0 1 0 13" />{:else}<path d="m16 9 5 6m0-6-5 6" />{/if}
+          </svg>
+        </button>
+      {/if}
       {#if status?.announcement}
         <button class="announcement-btn" on:click={openAnnouncement} aria-label={t.announcementBtnLabel}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1090,14 +1131,33 @@
         <button class:active={lang === 'zh'} on:click={() => setLang('zh')}>繁中</button>
         <button class:active={lang === 'en'} on:click={() => setLang('en')}>EN</button>
       </div>
-      <span class="live-badge" class:offline={!cameraConnected}>
-        <span class="live-dot"></span>
-        {cameraConnected ? t.live : t.liveOffline}
-      </span>
+      {#if selectedPet !== null}
+        <span class="live-badge" class:offline={!cameraConnected}>
+          <span class="live-dot"></span>
+          {cameraConnected ? t.live : t.liveOffline}
+        </span>
+      {/if}
     </div>
   </header>
 
+  {#if selectedPet === null}
+    <section class="overview" aria-label={t.bothCameras}>
+      <div class="overview-grid">
+        <button class="overview-card" type="button" on:click={() => switchPet('roll_roll')} aria-label={t.openCamera(t.petRoll)}>
+          <video-rtc class="stage-cam" bind:this={overviewRollRtcEl}></video-rtc>
+          <span class="overview-name">{t.petRoll}</span>
+          <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
+        </button>
+        <button class="overview-card" type="button" on:click={() => switchPet('peanut')} aria-label={t.openCamera(t.petPeanut)}>
+          <video-rtc class="stage-cam" bind:this={overviewPeanutRtcEl}></video-rtc>
+          <span class="overview-name">{t.petPeanut}</span>
+          <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
+        </button>
+      </div>
+    </section>
+  {:else}
   <nav class="pet-switch" aria-label="選擇貓咪">
+    <button type="button" on:click={() => switchPet(null)}>{t.bothCameras}</button>
     <button type="button" class:active={selectedPet === 'roll_roll'} on:click={() => switchPet('roll_roll')}>{t.petRoll}</button>
     <button type="button" class:active={selectedPet === 'peanut'} on:click={() => switchPet('peanut')}>{t.petPeanut}</button>
   </nav>
@@ -1191,6 +1251,7 @@
       </div>
     </aside>
   </div>
+  {/if}
 
   {#if adminToken && selectedPet === 'roll_roll'}
     <section class="admin-panel">
@@ -1581,9 +1642,38 @@
 {/if}
 
 <style>
+  .overview { position: relative; }
+  .overview-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  @media (min-width: 700px) { .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .overview-card {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding: 0;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #001f1f;
+    box-shadow: var(--shadow);
+    cursor: var(--cursor-pointer);
+  }
+  .overview-card :global(video) { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  .overview-name, .overview-live {
+    position: absolute;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    font-weight: 700;
+  }
+  .overview-name { left: 12px; bottom: 12px; font-size: 18px; }
+  .overview-live { right: 12px; bottom: 12px; font-size: 12px; color: #9bf2d2; }
+  .overview-live.offline { color: #ddd; }
+  .music-control.header-music-control { position: static; width: 32px; height: 32px; flex-shrink: 0; }
   .pet-switch {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
   .pet-switch button {
@@ -1674,6 +1764,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+  }
+  @media (max-width: 600px) {
+    header.overview-header { display: grid; grid-template-columns: minmax(0, 1fr); }
+    header.overview-header .header-right { justify-content: flex-end; }
   }
   .brand {
     display: flex;

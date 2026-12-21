@@ -22,10 +22,11 @@ go2rtc 嘅直播串流。
 
 ## 背景音樂
 
-原始母檔保存在 `static/music/Warm_Memory.ogg`（Vorbis）；日後調整音量應由呢份
-未壓低音量的檔案重新製作，避免重複壓低。`warm-memory.mp3` 是未調音量的
-MP3 參考版本，約 65.5 秒、1.0 MB。網站實際播放 `warm-memory-10-percent.mp3`，音訊本身
-已衰減至原始振幅的 10%（約 −20 dB）。iPhone Safari 不支援以 JavaScript
+目前背景音樂的原始母檔是 `static/music/City_summer.ogg`（Vorbis，97.56 秒）；
+網站播放 `static/music/city-summer-10-percent.mp3`，音訊本身已衰減至原始振幅的
+10%（約 −20 dB）。先前的 `Warm_Memory.ogg`、`warm-memory.mp3` 及
+`warm-memory-10-percent.mp3` 保留作回復參考。日後調整音量應從原始 OGG
+重新製作，避免重複壓低。iPhone Safari 不支援以 JavaScript
 調整 `<audio>.volume`，所以音量直接處理在 MP3 檔案內，唔再依賴瀏覽器。
 頁面載入後即嘗試循環播放；背景音樂使用獨立 `<audio>`，不等待直播畫面連接。
 如果瀏覽器阻止有聲自動播放，訪客第一次真實點按頁面時會再嘗試播放。
@@ -34,6 +35,13 @@ MP3 參考版本，約 65.5 秒、1.0 MB。網站實際播放 `warm-memory-10-pe
 其他頁面點按不會再自動開啟音樂。手機切去 Home 畫面、鎖屏或切換分頁時，
 `visibilitychange` 會暫停音樂；返回頁面時只會嘗試恢復離開前正在播放的音樂。
 如果瀏覽器阻止自動恢復，訪客可以點頁面或圓形音樂掣再播放。
+
+## 雙鏡頭首頁（Preview 測試中）
+
+進入網站會同時顯示 Roll Roll 與花生直播；電腦左右並排，手機上下排列。
+點任何一個鏡頭，進入該隻貓的單鏡頭頁面，顯示相應餵食按鈕、倒數與動態；
+「雙鏡頭」按鈕可返回首頁。原有 `?pet=peanut` 連結仍可直接進花生頁。
+兩條串流同時播放的實際負載須在 Preview 觀察；正式站尚未部署。
 
 ## 直播畫面
 
