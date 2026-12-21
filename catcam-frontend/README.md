@@ -25,13 +25,19 @@ Preview 的樓上卡片和樓上放大畫面另有旁邊鏡頭畫中畫，經
 餵食判斷。這個畫中畫只顯示在網頁，現有餵食錄影不會把它合成進片段。
 目前 Caddy 只在 Preview 開放 `/camera-side/ws`，並要求 `src=sidecam`；正式版
 尚未加入這個前端畫面或代理路由。
+
+Preview 雙鏡頭頁解鎖 Admin 時不再跳去樓下；`OverviewAdminPanel.svelte` 會為
+樓上與樓下各建一份管理狀態及 API 請求。兩邊各自提供出糧、模擬、罐頭、
+預約、自動時段、禁食、PetKit 紀錄與進食標記。公告與 Cooldown 是共用設定，
+集中顯示在兩欄下方；單鏡頭 Admin 畫面保留原有操作方式。
 ```
 
 ## 背景音樂
 
-目前背景音樂的原始母檔是 `static/music/City_summer.ogg`（Vorbis，97.56 秒）；
-網站播放 `static/music/city-summer-10-percent.mp3`，音訊本身已衰減至原始振幅的
-10%（約 −20 dB）。先前的 `Warm_Memory.ogg`、`warm-memory.mp3` 及
+Preview 背景音樂的原始母檔是 `static/music/City_winter.ogg`（Vorbis，113.98 秒）；
+播放 `static/music/city-winter-10-percent.mp3`，音訊本身已衰減至原始振幅的
+10%（約 −20 dB）。正式版暫時仍播放 `city-summer-10-percent.mp3`。
+`City_summer.ogg`、`Warm_Memory.ogg`、`warm-memory.mp3` 及
 `warm-memory-10-percent.mp3` 保留作回復參考。日後調整音量應從原始 OGG
 重新製作，避免重複壓低。iPhone Safari 不支援以 JavaScript
 調整 `<audio>.volume`，所以音量直接處理在 MP3 檔案內，唔再依賴瀏覽器。

@@ -3,6 +3,7 @@
   import '../app.css';
   import { getStatus, feed, adminFeed, adminFeedTest, adminWetFood, adminGetWetReservation, adminSaveWetReservation, adminCancelWetReservation, adminSetAnnouncement, adminSetCooldown, adminSetAutoFeed, adminSetFasting, adminClearFasting, adminHistory, adminFeedEvents, adminSetFeedEventEaters, getRecordings, getActivity } from '$lib/api.js';
   import { VideoRTC } from '$lib/video-rtc.js';
+  import OverviewAdminPanel from '$lib/OverviewAdminPanel.svelte';
 
   const ADMIN_TOKEN_KEY = 'catcam_admin_token';
   const LANG_KEY = 'catcam_lang';
@@ -45,6 +46,7 @@
       cameraUpstairs: '樓上',
       sideCamera: '旁邊鏡頭',
       sideCameraOffline: '旁邊鏡頭離線',
+      siteSettings: '全站設定',
       openCamera: (name) => `放大 ${name} 直播`,
       peanutTitle: '家下有寶直播',
       petRoll: 'Roll Roll',
@@ -210,6 +212,7 @@
       cameraUpstairs: 'Upstairs',
       sideCamera: 'Side camera',
       sideCameraOffline: 'Side camera offline',
+      siteSettings: 'Site-wide settings',
       openCamera: (name) => `Open ${name} live view`,
       petRoll: 'Roll Roll',
       petPeanut: 'Peanut',
@@ -492,6 +495,7 @@
   let adminUnlockError = '';
   let unlockingAdmin = false;
   let adminToken = null;
+  let overviewAdminRevision = 0;
   let adminFeeding = false;
   let adminTesting = false;
   let wetFoodFeeding = false;
@@ -774,10 +778,12 @@
     localStorage.setItem(ADMIN_TOKEN_KEY, token);
     closeAdminModal();
     showToast('ok', t.unlockedToast);
-    loadHistory();
-    loadWetReservations();
-    if (selectedPet === null) await switchPet('roll_roll');
-    else loadAdminEvents(true);
+    if (selectedPet === null) await refresh();
+    else {
+      loadHistory();
+      loadWetReservations();
+      loadAdminEvents(true);
+    }
   }
 
   function lockAdmin() {
@@ -1078,6 +1084,7 @@
       showToast(data.reservation_cancelled ? 'warn' : 'ok',
         data.reservation_cancelled ? t.wetReservationCancelledByCooldown : t.cooldownSaved(data.cooldown_minutes));
       if (data.reservation_cancelled) loadWetReservations();
+      if (selectedPet === null) overviewAdminRevision += 1;
     } else {
       showToast('err', data.message || t.cooldownSaveFail);
       if (data.reason === 'unauthorized') {
@@ -1246,8 +1253,8 @@
     document.addEventListener('visibilitychange', handleMusicVisibilityChange);
     lang = localStorage.getItem(LANG_KEY) || detectLang();
     adminToken = localStorage.getItem(ADMIN_TOKEN_KEY);
-    if (adminToken) loadHistory();
-    if (adminToken) loadWetReservations();
+    if (adminToken && selectedPet !== null) loadHistory();
+    if (adminToken && selectedPet !== null) loadWetReservations();
     refresh();
     if (selectedPet !== null) loadActivity();
     if (adminToken && selectedPet !== null) loadAdminEvents(true);
@@ -1304,7 +1311,7 @@
 <main>
   <audio
     bind:this={musicEl}
-    src="/music/city-summer-10-percent.mp3"
+    src="/music/city-winter-10-percent.mp3"
     loop
     preload="auto"
     on:play={() => (musicPlaying = true)}
@@ -1384,6 +1391,40 @@
         </div>
       </div>
     </section>
+    {#if adminToken}
+      <div class="overview-admin-grid">
+        <OverviewAdminPanel pet="peanut" token={adminToken} status={overviewStatus.peanut} {t} revision={overviewAdminRevision} onRefresh={refresh} onToast={showToast} onLock={lockAdmin} />
+        <OverviewAdminPanel pet="roll_roll" token={adminToken} status={overviewStatus.roll_roll} {t} revision={overviewAdminRevision} onRefresh={refresh} onToast={showToast} onLock={lockAdmin} />
+      </div>
+      <section class="admin-panel overview-global-admin" aria-label={t.siteSettings}>
+        <h2>{t.siteSettings}</h2>
+        <div class="overview-global-grid">
+          <div class="history">
+            <div class="history-head"><div class="history-title">{t.announcementSectionTitle}</div></div>
+            <textarea class="announcement-input" placeholder={t.announcementPlaceholder} bind:value={announcementDraft} maxlength="500"></textarea>
+            <button class="admin-btn" disabled={savingAnnouncement} on:click={onSaveAnnouncement}>
+              {savingAnnouncement ? t.announcementSaving : t.announcementSaveBtn}
+            </button>
+          </div>
+          <div class="history">
+            <div class="history-head"><div class="history-title">{t.cooldownSectionTitle}</div></div>
+            <p class="history-note" id="overview-cooldown-hint">{t.cooldownHint}</p>
+            {#if cooldownDraft}
+              <div class="cooldown-picker" aria-describedby="overview-cooldown-hint">
+                <label class="cooldown-digit"><span>{t.cooldownHundredsLabel}</span><select bind:value={cooldownDraft.hundreds} on:change={normaliseCooldownDraft}><option value="1">1</option><option value="2">2</option></select></label>
+                <label class="cooldown-digit"><span>{t.cooldownTensLabel}</span><select bind:value={cooldownDraft.tens} on:change={normaliseCooldownDraft}>{#each cooldownTensOptions as digit}<option value={digit}>{digit}</option>{/each}</select></label>
+                <label class="cooldown-digit"><span>{t.cooldownOnesLabel}</span><select bind:value={cooldownDraft.ones} on:change={normaliseCooldownDraft}>{#each cooldownOnesOptions as digit}<option value={digit}>{digit}</option>{/each}</select></label>
+                <span class="cooldown-unit">{t.cooldownMinutesUnit}</span>
+              </div>
+            {/if}
+            <button class="admin-btn" disabled={savingCooldown || !cooldownDraft} on:click={onSaveCooldown}>
+              {savingCooldown ? t.cooldownSaving : t.cooldownSaveBtn}
+            </button>
+          </div>
+        </div>
+        <button class="admin-lock" on:click={lockAdmin}>{t.adminLockBtn}</button>
+      </section>
+    {/if}
   {:else}
   <nav class="pet-switch" aria-label="選擇貓咪">
     <button type="button" class="back-to-cameras" on:click={() => switchPet(null)} aria-label={t.backToCameras} title={t.backToCameras}>
@@ -1928,6 +1969,13 @@
   .overview { position: relative; }
   .overview-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
   @media (min-width: 700px) { .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .overview-admin-grid, .overview-global-grid { display: grid; grid-template-columns: 1fr; gap: 12px; width: 100%; }
+  .overview-admin-grid { margin-top: 16px; }
+  .overview-global-admin { margin-top: 16px; }
+  .overview-global-admin h2 { align-self: stretch; margin: 0 0 4px; font-size: 20px; }
+  @media (min-width: 900px) {
+    .overview-admin-grid, .overview-global-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   .overview-item { position: relative; min-width: 0; }
   .overview-feed-btn { z-index: 1; }
   .overview-card {
