@@ -26,6 +26,18 @@ go2rtc (WebSocket + MSE)  ──►  Home Assistant WHEP  ──►  📷 PetKit
 「模擬環境」警告。直播可共用唯讀 go2rtc 畫面，但任何 Preview endpoint 都沒有
 控制真實餵食機的路徑。
 
+### 雙貓擴充規劃（尚未開發）
+
+- [x] 第二部餵食機預定放在房內，供花生上班期間獨立使用；夜間 Roll Roll 與花生都在房內，但 Roll Roll 不需要夜間自動出糧。
+- [x] 花生的餵食機須接入 CatCam，提供獨立直播、錄影、訪客出糧按鈕及餵食動態；現有房外機繼續供 Roll Roll 使用。
+- [x] **選定 PETKIT YumShare Gemini 2 為房內機的 CatCam 擴充目標型號**，原因是共用碗較闊，可能讓兩隻貓同時進食。它的雙糧桶並非兩個獨立碗；無論實際是哪隻貓吃到，房內機出糧在 CatCam **只歸類為花生餵食機出糧**，不據此宣稱花生實際吃下多少，也不記作 Roll Roll 房外機出糧。
+- [x] Admin 日後可為某筆房內出糧紀錄**後加**「Roll Roll 亦有食」標記，原本花生出糧紀錄保留。這只是事後補註：不重新出糧、不增加另一筆實際出糧事件或影片，亦**不更新 Roll Roll 的 Cooldown**。須保留標記時間及可撤銷；會否影響 Roll Roll 的 5 小時冇食提醒尚待決定。
+- [ ] 核對 Gemini 2 對應型號與 Home Assistant 整合的支援版本；先在 Home Assistant 單獨驗證手動出糧、出糧計數及直播，再於隔離 Preview 驗證 CatCam 的模擬流程和錄影邏輯，最後才做受控實機驗收及正式接入。現有社群整合已有雙糧桶出糧及鏡頭路徑；[整合 Issue #243](https://github.com/Jezza34000/homeassistant_petkit/issues/243) 的後續診斷認為部分直播黑畫面／斷流與受限 NAT／UDP 網絡及 go2rtc 上游 WebRTC 未使用 Agora 動態 TURN 有關，並非證明 Gemini 2 硬件有故障。這個風險只可作接入測試項目，不代表新機在本地環境一定會遇到。CatCam 目前仍只支援一部餵食機。Preview 按既有設計不能控制真實餵食機。
+- [x] 2026-12-21：新機已在 PETKIT App 配對至舊機同一帳戶；區網 IP `192.168.99.224` 可連通，MAC `fc:37:6d:05:7f:fe`。Home Assistant 的 PETKIT 整合為 1.27.0；重新載入後，裝置登錄及實體仍只見舊機。尚未驗證新機出糧、直播或錄影，亦未接入 CatCam。
+- [x] 2026-12-21：Home Assistant VM 111 已建立快照 `pre-petkit-130-20261221-202008`，PETKIT 整合由 1.27.0 更新至 1.30.0 並重啟 Home Assistant；舊機實體已恢復。以整合所用帳戶唯讀查詢 PETKIT 雲端，帳戶裝置清單仍只回傳舊機 `100033318`（`d4h`），沒有 Gemini 2。整合設定的 `AE` 與 `HK` 屬同一亞洲伺服器；須先核對 App 的新機帳戶／家庭歸屬，才可繼續實機驗證。未曾觸發新機出糧。
+- [x] 2026-12-21 稍後：新機已出現在同一個 Home Assistant PETKIT 服務內，顯示為「小櫻管家／Yumshare Dual-Hopper With Camera」；API 核對 `sensor.yumshare_dual_hopper_2_device_status=online_ac`、`camera.yumshare_dual_hopper_2=streaming`，另有 1 號及 2 號糧倉各自的 `text.yumshare_dual_hopper_2_manual_feed_hopper_1`／`_2`。先前雲端查詢只見舊機是當時觀察，不再是目前狀態；尚未實測新機直播畫面或實際出糧，CatCam 亦未接入新機。
+- [ ] 設計兩部機各自的訪客規則、Cooldown、餵食紀錄與錄影來源；處理朝早房門未開時 Roll Roll 暫時去不到房外機的情況，避免網站記錄了出糧但貓未能即時吃到。
+
 ## 製作原因
 
 我想以家中的相機及智能餵食機，製作一個小型但完整、真正連接硬件的全端專案，
@@ -267,17 +279,18 @@ Admin 按「餵罐罐」可提早完成預約，cooldown 仍由實際餵食時�
 `rtsp://…` URL。PetKit 透過自家雲端協定傳送影片；目前進入 Home Assistant 的
 唯一支援方式，是使用雲端 WHEP session。
 
-這段雲端路徑是最脆弱的一環。在**免費方案（沒有訂閱 Care+）**下，PetKit 會定期
-中斷相機 session，這正是直播偶爾沒有畫面的根本原因。修復方法已記錄在
-`my-homelab` skill：先重新載入 PetKit HA integration，再重啟 go2rtc。
+這段經 PetKit／Agora、Home Assistant 及 go2rtc 的串流路徑是最脆弱的一環。
+斷流曾與 Agora 會話錯誤同時出現，但現有證據**不能證明**免費方案（沒有訂閱
+Care+）會定期中斷相機 session，也不能把 PetKit 雲端定為唯一根因。
+自動修復流程記錄在 `my-homelab` skill：先重新載入 PetKit HA integration，再重啟 go2rtc。
 
 ```
 CatCam 目前的半雲端串流路徑：
 
   YumShare Solo ──加密上傳──► PetKit 雲端 ──WHEP──► HA ──► go2rtc ──► 本網站
                                        ▲
-                         免費方案（沒有 Care+）：這一段會定期中斷，
-                                  是直播沒有畫面的根本原因
+                    斷流可能出現在裝置上傳、Agora 會話、
+                    Home Assistant／go2rtc 上游或網絡路徑；須按當次日誌判斷
 ```
 
 完全本地、毋須雲端的方案在技術上*可行*，但本專案尚未實作。它需要使用社群逆向
