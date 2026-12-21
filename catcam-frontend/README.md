@@ -34,10 +34,10 @@ Preview 雙鏡頭頁解鎖 Admin 時不再跳去樓下；`OverviewAdminPanel.sve
 
 ## 背景音樂
 
-Preview 背景音樂的原始母檔是 `static/music/City_winter.ogg`（Vorbis，113.98 秒）；
+正式版及 Preview 背景音樂的原始母檔是 `static/music/City_winter.ogg`（Vorbis，113.98 秒）；
 播放 `static/music/city-winter-10-percent.mp3`，音訊本身已衰減至原始振幅的
-10%（約 −20 dB）。正式版暫時仍播放 `city-summer-10-percent.mp3`。
-`City_summer.ogg`、`Warm_Memory.ogg`、`warm-memory.mp3` 及
+10%（約 −20 dB）。舊夏天曲目已從專案及目前網站目錄移走；
+`Warm_Memory.ogg`、`warm-memory.mp3` 及
 `warm-memory-10-percent.mp3` 保留作回復參考。日後調整音量應從原始 OGG
 重新製作，避免重複壓低。iPhone Safari 不支援以 JavaScript
 調整 `<audio>.volume`，所以音量直接處理在 MP3 檔案內，唔再依賴瀏覽器。

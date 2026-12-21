@@ -10,7 +10,7 @@ http://cat.kelvinp.work {
 	}
 
 	# API endpoints -> uvicorn on 127.0.0.1:8080
-	@api path /status /feed /health /admin/feed /admin/feed-test /admin/wet-food /admin/wet-food-reservation /admin/wet-food-reservation/cancel /admin/cooldown /admin/announcement /admin/auto-feed /admin/fasting /admin/fasting/clear /admin/history /admin/feed-events /admin/feed-event-eaters /recordings /activity /pets/peanut/status /pets/peanut/feed /pets/peanut/activity /pets/peanut/recordings
+	@api path /status /feed /health /admin/feed /admin/feed-test /admin/wet-food /admin/wet-food-reservation /admin/wet-food-reservation/cancel /admin/cooldown /admin/announcement /admin/auto-feed /admin/fasting /admin/fasting/clear /admin/history /admin/feed-events /admin/feed-event-eaters /recordings /activity /pets/peanut/status /pets/peanut/feed /pets/peanut/activity /pets/peanut/recordings /pets/peanut/admin/*
 	handle @api {
 		reverse_proxy 127.0.0.1:8080
 	}
@@ -37,6 +37,14 @@ http://cat.kelvinp.work {
 		rewrite * /api{path}
 		reverse_proxy 127.0.0.1:1985
 	}
+	@sidecam_ws {
+		path /camera-side/ws
+		query src=sidecam
+	}
+	handle @sidecam_ws {
+		rewrite * /api/ws
+		reverse_proxy 127.0.0.1:1986
+	}
 
 	# Everything else -> static SvelteKit build (SPA fallback to index.html)
 	handle {
@@ -56,7 +64,7 @@ http://cat-preview.kelvinp.work {
 		format console
 	}
 
-	@api path /status /feed /health /admin/feed /admin/feed-test /admin/wet-food /admin/wet-food-reservation /admin/wet-food-reservation/cancel /admin/cooldown /admin/announcement /admin/auto-feed /admin/fasting /admin/fasting/clear /admin/history /admin/feed-events /admin/feed-event-eaters /recordings /activity /pets/peanut/status /pets/peanut/feed /pets/peanut/activity /pets/peanut/recordings
+	@api path /status /feed /health /admin/feed /admin/feed-test /admin/wet-food /admin/wet-food-reservation /admin/wet-food-reservation/cancel /admin/cooldown /admin/announcement /admin/auto-feed /admin/fasting /admin/fasting/clear /admin/history /admin/feed-events /admin/feed-event-eaters /recordings /activity /pets/peanut/status /pets/peanut/feed /pets/peanut/activity /pets/peanut/recordings /pets/peanut/admin/*
 	handle @api {
 		reverse_proxy 127.0.0.1:8081
 	}
