@@ -47,8 +47,6 @@
       peanutTitle: '家下有寶直播',
       petRoll: 'Roll Roll',
       petPeanut: '花生',
-      peanutFeedBtnReady: '🍚 餵花生',
-      rollOverviewFeedBtnReady: '🍚 餵 Roll Roll',
       peanutHint: (min, portions) => `每 ${min} 分鐘可以餵花生一次（1 號糧倉 ${portions} 份）・每日 07:00 - 23:59 開放`,
       peanutActivityFedMsg: '🍚 啱啱餵咗花生',
       previewBanner: '模擬環境｜所有餵食只寫入測試資料，不會控制真正餵食機',
@@ -211,8 +209,6 @@
       openCamera: (name) => `Open ${name} live view`,
       petRoll: 'Roll Roll',
       petPeanut: 'Peanut',
-      peanutFeedBtnReady: '🍚 Feed Peanut',
-      rollOverviewFeedBtnReady: '🍚 Feed Roll Roll',
       peanutHint: (min, portions) => `Feed Peanut every ${min} min (${portions} portion from hopper 1) · Open 07:00–23:59 HK time`,
       peanutActivityFedMsg: '🍚 Peanut was just fed',
       previewBanner: 'PREVIEW｜All feeds use test data and never control the real feeder',
@@ -589,7 +585,7 @@
   }
 
   function overviewFeedLabel(pet, tr, seconds, st, pendingPet) {
-    const name = pet === 'peanut' ? tr.peanutFeedBtnReady : tr.rollOverviewFeedBtnReady;
+    const name = tr.feedBtnReady;
     if (!st) return tr.activityLoading;
     if (pendingPet === pet) return tr.feedBtnFeeding;
     if (st.can_feed) return name;
@@ -1165,7 +1161,7 @@
   $: btnLabel = feeding
     ? t.feedBtnFeeding
     : canFeed
-      ? selectedPet === 'peanut' ? t.peanutFeedBtnReady : t.feedBtnReady
+      ? t.feedBtnReady
       : status?.reason === 'fasting'
         ? selectedPet === 'peanut' ? t.peanutFastingBtn : t.fastingBtn
         : status?.reason === 'wet_food_reserved'
@@ -1176,7 +1172,7 @@
           ? t.feederOffline
           : status?.reason === 'stream_offline'
             ? t.streamOffline
-            : `${selectedPet === 'peanut' ? t.peanutFeedBtnReady : t.feedBtnReady} ${fmt(localSecs, t)}`.trim();
+            : `${t.feedBtnReady} ${fmt(localSecs, t)}`.trim();
 
   function configureCamera(el, src) {
     if (!el) return;
@@ -1349,20 +1345,20 @@
         <div class="overview-item">
           <button class="overview-card" type="button" on:click={() => switchPet('peanut')} aria-label={t.openCamera(t.cameraUpstairs)}>
             <video-rtc class="stage-cam" bind:this={overviewPeanutRtcEl}></video-rtc>
-            <span class="overview-name">{t.cameraUpstairs}</span>
+            <span class="overview-name" id="overview-upstairs-name">{t.cameraUpstairs}</span>
             <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
           </button>
-          <button class="overview-feed-btn" type="button" class:ready={overviewStatus.peanut?.can_feed} disabled={feeding || !overviewStatus.peanut?.can_feed} on:click={() => onOverviewFeed('peanut')}>
+          <button class="overview-feed-btn" type="button" aria-describedby="overview-upstairs-name" class:ready={overviewStatus.peanut?.can_feed} disabled={feeding || !overviewStatus.peanut?.can_feed} on:click={() => onOverviewFeed('peanut')}>
             {overviewFeedLabel('peanut', t, overviewSecs.peanut, overviewStatus.peanut, overviewFeeding)}
           </button>
         </div>
         <div class="overview-item">
           <button class="overview-card" type="button" on:click={() => switchPet('roll_roll')} aria-label={t.openCamera(t.cameraDownstairs)}>
             <video-rtc class="stage-cam" bind:this={overviewRollRtcEl}></video-rtc>
-            <span class="overview-name">{t.cameraDownstairs}</span>
+            <span class="overview-name" id="overview-downstairs-name">{t.cameraDownstairs}</span>
             <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
           </button>
-          <button class="overview-feed-btn" type="button" class:ready={overviewStatus.roll_roll?.can_feed} disabled={feeding || !overviewStatus.roll_roll?.can_feed} on:click={() => onOverviewFeed('roll_roll')}>
+          <button class="overview-feed-btn" type="button" aria-describedby="overview-downstairs-name" class:ready={overviewStatus.roll_roll?.can_feed} disabled={feeding || !overviewStatus.roll_roll?.can_feed} on:click={() => onOverviewFeed('roll_roll')}>
             {overviewFeedLabel('roll_roll', t, overviewSecs.roll_roll, overviewStatus.roll_roll, overviewFeeding)}
           </button>
         </div>
