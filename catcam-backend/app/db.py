@@ -61,9 +61,13 @@ def init_db(db_path: str) -> None:
                notify_pending INTEGER NOT NULL DEFAULT 0
            )"""
     )
+    reservation_cols = {r[1] for r in _conn.execute("PRAGMA table_info(wet_food_reservation)").fetchall()}
+    if "pet_id" not in reservation_cols:
+        _conn.execute("ALTER TABLE wet_food_reservation ADD COLUMN pet_id TEXT NOT NULL DEFAULT 'roll_roll'")
+    _conn.execute("DROP INDEX IF EXISTS wet_food_one_active_day")
     _conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS wet_food_one_active_day "
-        "ON wet_food_reservation(meal_date) WHERE status = 'scheduled'"
+        "ON wet_food_reservation(meal_date, pet_id) WHERE status = 'scheduled'"
     )
     _conn.execute(
         """CREATE TABLE IF NOT EXISTS auto_feed_skip_log (
@@ -208,16 +212,22 @@ def set_announcement(text: str, created_at: datetime) -> None:
         conn.commit()
 
 
-def get_fasting() -> dict:
+def _pet_state_key(key: str, pet_id: str) -> str:
+    if pet_id not in ("roll_roll", "peanut"):
+        raise ValueError("invalid pet_id")
+    return key if pet_id == "roll_roll" else f"{key}_{pet_id}"
+
+
+def get_fasting(pet_id: str = "roll_roll") -> dict:
     try:
-        data = json.loads(_get_state("fasting", '{"active": false, "reason": ""}'))
+        data = json.loads(_get_state(_pet_state_key("fasting", pet_id), '{"active": false, "reason": ""}'))
     except ValueError:
         return {"active": False, "reason": ""}
     return {"active": bool(data.get("active")), "reason": str(data.get("reason") or "")}
 
 
-def set_fasting(active: bool, reason: str = "") -> None:
-    _set_state("fasting", json.dumps({"active": active, "reason": reason}))
+def set_fasting(active: bool, reason: str = "", pet_id: str = "roll_roll") -> None:
+    _set_state(_pet_state_key("fasting", pet_id), json.dumps({"active": active, "reason": reason}))
 
 
 def get_announcement_log(limit: int = 20) -> list[dict]:
@@ -345,32 +355,32 @@ def _reservation_row(row: tuple | None) -> dict | None:
         return None
     return dict(zip(
         ("id", "meal_date", "starts_at", "ends_at", "status", "reason",
-         "created_at", "updated_at", "notify_pending"), row,
+         "created_at", "updated_at", "notify_pending", "pet_id"), row,
     ))
 
 
-def get_wet_reservation(meal_date: str) -> dict | None:
+def get_wet_reservation(meal_date: str, pet_id: str = "roll_roll") -> dict | None:
     if _conn is None:
         return None
     with _lock:
         row = _db().execute(
             "SELECT id, meal_date, starts_at, ends_at, status, reason, created_at, "
-            "updated_at, notify_pending FROM wet_food_reservation "
-            "WHERE meal_date = ? AND status = 'scheduled' ORDER BY id DESC LIMIT 1",
-            (meal_date,),
+            "updated_at, notify_pending, pet_id FROM wet_food_reservation "
+            "WHERE meal_date = ? AND pet_id = ? AND status = 'scheduled' ORDER BY id DESC LIMIT 1",
+            (meal_date, pet_id),
         ).fetchone()
     return _reservation_row(row)
 
 
-def get_wet_reservations_for_guard(meal_date: str) -> list[dict]:
+def get_wet_reservations_for_guard(meal_date: str, pet_id: str = "roll_roll") -> list[dict]:
     if _conn is None:
         return []
     with _lock:
         rows = _db().execute(
             "SELECT id, meal_date, starts_at, ends_at, status, reason, created_at, "
-            "updated_at, notify_pending FROM wet_food_reservation "
-            "WHERE meal_date = ? AND status IN ('scheduled', 'completed', 'expired', 'cancelled_feed')",
-            (meal_date,),
+            "updated_at, notify_pending, pet_id FROM wet_food_reservation "
+            "WHERE meal_date = ? AND pet_id = ? AND status IN ('scheduled', 'completed', 'expired', 'cancelled_feed')",
+            (meal_date, pet_id),
         ).fetchall()
     return [_reservation_row(row) for row in rows]
 
@@ -379,30 +389,31 @@ def get_due_wet_reservations(at: datetime) -> list[dict]:
     with _lock:
         rows = _db().execute(
             "SELECT id, meal_date, starts_at, ends_at, status, reason, created_at, "
-            "updated_at, notify_pending FROM wet_food_reservation "
+            "updated_at, notify_pending, pet_id FROM wet_food_reservation "
             "WHERE status='scheduled' AND ends_at<=?",
             (at.isoformat(),),
         ).fetchall()
     return [_reservation_row(row) for row in rows]
 
 
-def list_wet_reservations(at: datetime) -> list[dict]:
+def list_wet_reservations(at: datetime, pet_id: str = "roll_roll") -> list[dict]:
     with _lock:
         rows = _db().execute(
             "SELECT id, meal_date, starts_at, ends_at, status, reason, created_at, "
-            "updated_at, notify_pending FROM wet_food_reservation "
-            "WHERE status='scheduled' AND ends_at>? ORDER BY starts_at LIMIT 30",
-            (at.isoformat(),),
+            "updated_at, notify_pending, pet_id FROM wet_food_reservation "
+            "WHERE status='scheduled' AND pet_id=? AND ends_at>? ORDER BY starts_at LIMIT 30",
+            (pet_id, at.isoformat()),
         ).fetchall()
     return [_reservation_row(row) for row in rows]
 
 
-def save_wet_reservation(meal_date: str, starts_at: datetime, ends_at: datetime, at: datetime) -> dict:
+def save_wet_reservation(meal_date: str, starts_at: datetime, ends_at: datetime, at: datetime,
+                         pet_id: str = "roll_roll") -> dict:
     with _lock:
         conn = _db()
         row = conn.execute(
-            "SELECT id FROM wet_food_reservation WHERE meal_date = ? AND status = 'scheduled'",
-            (meal_date,),
+            "SELECT id FROM wet_food_reservation WHERE meal_date = ? AND pet_id = ? AND status = 'scheduled'",
+            (meal_date, pet_id),
         ).fetchone()
         if row:
             conn.execute(
@@ -412,11 +423,11 @@ def save_wet_reservation(meal_date: str, starts_at: datetime, ends_at: datetime,
         else:
             conn.execute(
                 "INSERT INTO wet_food_reservation "
-                "(meal_date, starts_at, ends_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (meal_date, starts_at.isoformat(), ends_at.isoformat(), at.isoformat(), at.isoformat()),
+                "(meal_date, starts_at, ends_at, created_at, updated_at, pet_id) VALUES (?, ?, ?, ?, ?, ?)",
+                (meal_date, starts_at.isoformat(), ends_at.isoformat(), at.isoformat(), at.isoformat(), pet_id),
             )
         conn.commit()
-    return get_wet_reservation(meal_date)
+    return get_wet_reservation(meal_date, pet_id)
 
 
 def transition_wet_reservation(reservation_id: int, status: str, reason: str, at: datetime,
@@ -436,7 +447,7 @@ def pending_wet_reservation_notifications() -> list[dict]:
     with _lock:
         rows = _db().execute(
             "SELECT id, meal_date, starts_at, ends_at, status, reason, created_at, "
-            "updated_at, notify_pending FROM wet_food_reservation WHERE notify_pending=1"
+            "updated_at, notify_pending, pet_id FROM wet_food_reservation WHERE notify_pending=1"
         ).fetchall()
     return [_reservation_row(row) for row in rows]
 
@@ -478,45 +489,46 @@ def _set_state(key: str, value: str) -> None:
         conn.commit()
 
 
-def get_auto_feed_windows() -> list[str]:
+def get_auto_feed_windows(pet_id: str = "roll_roll") -> list[str]:
     try:
-        return json.loads(_get_state("auto_feed_windows", "[]"))
+        return json.loads(_get_state(_pet_state_key("auto_feed_windows", pet_id), "[]"))
     except ValueError:
         return []
 
 
-def set_auto_feed_windows(windows: list[str]) -> None:
-    _set_state("auto_feed_windows", json.dumps(windows))
+def set_auto_feed_windows(windows: list[str], pet_id: str = "roll_roll") -> None:
+    _set_state(_pet_state_key("auto_feed_windows", pet_id), json.dumps(windows))
 
 
-def get_auto_feed_handled() -> dict:
+def get_auto_feed_handled(pet_id: str = "roll_roll") -> dict:
     try:
-        return json.loads(_get_state("auto_feed_handled", "{}"))
+        return json.loads(_get_state(_pet_state_key("auto_feed_handled", pet_id), "{}"))
     except ValueError:
         return {}
 
 
-def set_auto_feed_handled(handled: dict) -> None:
-    _set_state("auto_feed_handled", json.dumps(handled))
+def set_auto_feed_handled(handled: dict, pet_id: str = "roll_roll") -> None:
+    _set_state(_pet_state_key("auto_feed_handled", pet_id), json.dumps(handled))
 
 
-def get_feed_inactivity_alert_key() -> str:
-    return _get_state("feed_inactivity_alert_key", "")
+def get_feed_inactivity_alert_key(pet_id: str = "roll_roll") -> str:
+    return _get_state(_pet_state_key("feed_inactivity_alert_key", pet_id), "")
 
 
-def set_feed_inactivity_alert_key(key: str) -> None:
-    _set_state("feed_inactivity_alert_key", key)
+def set_feed_inactivity_alert_key(key: str, pet_id: str = "roll_roll") -> None:
+    _set_state(_pet_state_key("feed_inactivity_alert_key", pet_id), key)
 
 
-def set_auto_feed_pending(window: str, at: datetime) -> None:
-    _set_state("auto_feed_pending", json.dumps({"window": window, "at": at.isoformat()}))
+def set_auto_feed_pending(window: str, at: datetime, pet_id: str = "roll_roll") -> None:
+    _set_state(_pet_state_key("auto_feed_pending", pet_id), json.dumps({"window": window, "at": at.isoformat()}))
 
 
-def pop_auto_feed_pending(now: datetime, within_seconds: int) -> str | None:
+def pop_auto_feed_pending(now: datetime, within_seconds: int, pet_id: str = "roll_roll") -> str | None:
     """Return (and clear) the pending auto-feed window if it was set within the
     last `within_seconds`, so the recorder can tag the matching feed_event as an
     auto-feed. Stale markers are cleared and ignored."""
-    raw = _get_state("auto_feed_pending", "")
+    key = _pet_state_key("auto_feed_pending", pet_id)
+    raw = _get_state(key, "")
     if not raw:
         return None
     try:
@@ -524,22 +536,22 @@ def pop_auto_feed_pending(now: datetime, within_seconds: int) -> str | None:
         at = datetime.fromisoformat(data["at"])
         window = data["window"]
     except (ValueError, KeyError):
-        _set_state("auto_feed_pending", "")
+        _set_state(key, "")
         return None
-    _set_state("auto_feed_pending", "")
+    _set_state(key, "")
     if (now - at).total_seconds() <= within_seconds:
         return window
     return None
 
 
-def set_admin_feed_pending(at: datetime) -> None:
+def set_admin_feed_pending(at: datetime, pet_id: str = "roll_roll") -> None:
     """Mark a successful owner force-feed so the recorder can tag the
     matching PetKit dispense as ``source=admin`` instead of falling back to
     ``visitor``."""
-    _set_state("admin_feed_pending", at.isoformat())
+    _set_state(_pet_state_key("admin_feed_pending", pet_id), at.isoformat())
 
 
-def pop_admin_feed_pending(now: datetime, within_seconds: int) -> bool:
+def pop_admin_feed_pending(now: datetime, within_seconds: int, pet_id: str = "roll_roll") -> bool:
     """Consume a fresh owner force-feed marker.
 
     The recorder observes the PetKit counter asynchronously, so the marker is
@@ -547,38 +559,40 @@ def pop_admin_feed_pending(now: datetime, within_seconds: int) -> bool:
     window. Stale or invalid values are cleared rather than being allowed to
     mislabel a later dispense.
     """
-    raw = _get_state("admin_feed_pending", "")
+    key = _pet_state_key("admin_feed_pending", pet_id)
+    raw = _get_state(key, "")
     if not raw:
         return False
     try:
         at = datetime.fromisoformat(raw)
     except ValueError:
-        _set_state("admin_feed_pending", "")
+        _set_state(key, "")
         return False
-    _set_state("admin_feed_pending", "")
+    _set_state(key, "")
     return (now - at).total_seconds() <= within_seconds
 
 
-def set_admin_test_pending(at: datetime) -> None:
+def set_admin_test_pending(at: datetime, pet_id: str = "roll_roll") -> None:
     """Mark a simulated dispense so recorder does not reset cooldown."""
-    _set_state("admin_test_pending", at.isoformat())
+    _set_state(_pet_state_key("admin_test_pending", pet_id), at.isoformat())
 
 
-def clear_admin_test_pending() -> None:
-    _set_state("admin_test_pending", "")
+def clear_admin_test_pending(pet_id: str = "roll_roll") -> None:
+    _set_state(_pet_state_key("admin_test_pending", pet_id), "")
 
 
-def pop_admin_test_pending(now: datetime, within_seconds: int) -> bool:
+def pop_admin_test_pending(now: datetime, within_seconds: int, pet_id: str = "roll_roll") -> bool:
     """Consume one fresh simulated-dispense marker and clear stale values."""
-    raw = _get_state("admin_test_pending", "")
+    key = _pet_state_key("admin_test_pending", pet_id)
+    raw = _get_state(key, "")
     if not raw:
         return False
     try:
         at = datetime.fromisoformat(raw)
     except ValueError:
-        clear_admin_test_pending()
+        clear_admin_test_pending(pet_id)
         return False
-    clear_admin_test_pending()
+    clear_admin_test_pending(pet_id)
     age = (now - at).total_seconds()
     return 0 <= age <= within_seconds
 

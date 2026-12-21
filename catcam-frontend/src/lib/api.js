@@ -48,9 +48,10 @@ async function signAdminRequest(token, method, path) {
   return { timestamp, signature };
 }
 
-export async function adminFeed(token) {
-  const { timestamp, signature } = await signAdminRequest(token, 'POST', '/admin/feed');
-  const r = await fetch(`${API_BASE}/admin/feed`, {
+export async function adminFeed(token, petId = 'roll_roll') {
+  const path = `${petPath(petId)}/admin/feed`;
+  const { timestamp, signature } = await signAdminRequest(token, 'POST', path);
+  const r = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: {
       'X-Admin-Timestamp': timestamp,
@@ -66,9 +67,10 @@ export async function adminFeed(token) {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-export async function adminFeedTest(token) {
-  const { timestamp, signature } = await signAdminRequest(token, 'POST', '/admin/feed-test');
-  const r = await fetch(`${API_BASE}/admin/feed-test`, {
+export async function adminFeedTest(token, petId = 'roll_roll') {
+  const path = `${petPath(petId)}/admin/feed-test`;
+  const { timestamp, signature } = await signAdminRequest(token, 'POST', path);
+  const r = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: {
       'X-Admin-Timestamp': timestamp,
@@ -84,9 +86,10 @@ export async function adminFeedTest(token) {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-export async function adminWetFood(token) {
-  const { timestamp, signature } = await signAdminRequest(token, 'POST', '/admin/wet-food');
-  const r = await fetch(`${API_BASE}/admin/wet-food`, {
+export async function adminWetFood(token, petId = 'roll_roll') {
+  const path = `${petPath(petId)}/admin/wet-food`;
+  const { timestamp, signature } = await signAdminRequest(token, 'POST', path);
+  const r = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: {
       'X-Admin-Timestamp': timestamp,
@@ -118,12 +121,12 @@ async function wetReservationRequest(token, method, path, body) {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-export const adminGetWetReservation = (token) =>
-  wetReservationRequest(token, 'GET', '/admin/wet-food-reservation');
-export const adminSaveWetReservation = (token, date, start, end) =>
-  wetReservationRequest(token, 'POST', '/admin/wet-food-reservation', { date, start, end });
-export const adminCancelWetReservation = (token, date) =>
-  wetReservationRequest(token, 'POST', '/admin/wet-food-reservation/cancel', { date });
+export const adminGetWetReservation = (token, petId = 'roll_roll') =>
+  wetReservationRequest(token, 'GET', `${petPath(petId)}/admin/wet-food-reservation`);
+export const adminSaveWetReservation = (token, date, start, end, petId = 'roll_roll') =>
+  wetReservationRequest(token, 'POST', `${petPath(petId)}/admin/wet-food-reservation`, { date, start, end });
+export const adminCancelWetReservation = (token, date, petId = 'roll_roll') =>
+  wetReservationRequest(token, 'POST', `${petPath(petId)}/admin/wet-food-reservation/cancel`, { date });
 
 export async function adminSetAnnouncement(token, text) {
   const { timestamp, signature } = await signAdminRequest(token, 'POST', '/admin/announcement');
@@ -165,9 +168,10 @@ export async function adminSetCooldown(token, cooldownMinutes) {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-export async function adminSetAutoFeed(token, windows) {
-  const { timestamp, signature } = await signAdminRequest(token, 'POST', '/admin/auto-feed');
-  const r = await fetch(`${API_BASE}/admin/auto-feed`, {
+export async function adminSetAutoFeed(token, windows, petId = 'roll_roll') {
+  const path = `${petPath(petId)}/admin/auto-feed`;
+  const { timestamp, signature } = await signAdminRequest(token, 'POST', path);
+  const r = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -185,9 +189,10 @@ export async function adminSetAutoFeed(token, windows) {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-export async function adminSetFasting(token, reason) {
-  const { timestamp, signature } = await signAdminRequest(token, 'POST', '/admin/fasting');
-  const r = await fetch(`${API_BASE}/admin/fasting`, {
+export async function adminSetFasting(token, reason, petId = 'roll_roll') {
+  const path = `${petPath(petId)}/admin/fasting`;
+  const { timestamp, signature } = await signAdminRequest(token, 'POST', path);
+  const r = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -205,9 +210,10 @@ export async function adminSetFasting(token, reason) {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-export async function adminClearFasting(token) {
-  const { timestamp, signature } = await signAdminRequest(token, 'POST', '/admin/fasting/clear');
-  const r = await fetch(`${API_BASE}/admin/fasting/clear`, {
+export async function adminClearFasting(token, petId = 'roll_roll') {
+  const path = `${petPath(petId)}/admin/fasting/clear`;
+  const { timestamp, signature } = await signAdminRequest(token, 'POST', path);
+  const r = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: {
       'X-Admin-Timestamp': timestamp,
@@ -223,9 +229,10 @@ export async function adminClearFasting(token) {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-export async function adminHistory(token) {
-  const { timestamp, signature } = await signAdminRequest(token, 'GET', '/admin/history');
-  const r = await fetch(`${API_BASE}/admin/history`, {
+export async function adminHistory(token, petId = 'roll_roll') {
+  const path = `${petPath(petId)}/admin/history`;
+  const { timestamp, signature } = await signAdminRequest(token, 'GET', path);
+  const r = await fetch(`${API_BASE}${path}`, {
     method: 'GET',
     headers: {
       'X-Admin-Timestamp': timestamp,

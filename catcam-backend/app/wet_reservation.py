@@ -24,23 +24,25 @@ def parse_slot(meal_date: str, start: str, end: str, at: datetime) -> tuple[date
     return starts, ends
 
 
-def earliest_start(at: datetime, cooldown: int | None = None) -> datetime:
+def earliest_start(at: datetime, cooldown: int | None = None,
+                   pet_id: str = "roll_roll") -> datetime:
     minutes = cooldown if cooldown is not None else current_cooldown_minutes()
-    latest = db.get_last_fed_at()
+    latest = db.get_last_fed_at(pet_id)
     return max(at, latest + timedelta(minutes=minutes)) if latest else at
 
 
-def save(meal_date: str, start: str, end: str, at: datetime) -> dict:
+def save(meal_date: str, start: str, end: str, at: datetime,
+         pet_id: str = "roll_roll") -> dict:
     starts, ends = parse_slot(meal_date, start, end, at)
-    earliest = earliest_start(at)
+    earliest = earliest_start(at, pet_id=pet_id)
     if starts < earliest:
         raise ValueError(f"餐前禁乾糧時間不足；最早可由 {earliest.strftime('%Y-%m-%d %H:%M')} 開始")
-    return db.save_wet_reservation(meal_date, starts, ends, at)
+    return db.save_wet_reservation(meal_date, starts, ends, at, pet_id)
 
 
-def active_at(at: datetime) -> dict | None:
+def active_at(at: datetime, pet_id: str = "roll_roll") -> dict | None:
     for day in (at.date(), (at + timedelta(days=1)).date()):
-        reservation = db.get_wet_reservation(day.isoformat())
+        reservation = db.get_wet_reservation(day.isoformat(), pet_id)
         if not reservation:
             continue
         starts = datetime.fromisoformat(reservation["starts_at"])
@@ -50,8 +52,9 @@ def active_at(at: datetime) -> dict | None:
     return None
 
 
-def complete_or_cancel_for_feed(at: datetime, source: str) -> bool:
-    reservation = active_at(at)
+def complete_or_cancel_for_feed(at: datetime, source: str,
+                                pet_id: str = "roll_roll") -> bool:
+    reservation = active_at(at, pet_id)
     if not reservation:
         return False
     if source == "admin_wet_food" and at.date().isoformat() == reservation["meal_date"]:
@@ -62,11 +65,12 @@ def complete_or_cancel_for_feed(at: datetime, source: str) -> bool:
     )
 
 
-def cancel_if_cooldown_invalid(at: datetime, minutes: int) -> bool:
-    latest = db.get_last_fed_at()
+def cancel_if_cooldown_invalid(at: datetime, minutes: int,
+                               pet_id: str = "roll_roll") -> bool:
+    latest = db.get_last_fed_at(pet_id)
     cancelled = False
     for day in (at.date(), (at + timedelta(days=1)).date()):
-        reservation = db.get_wet_reservation(day.isoformat())
+        reservation = db.get_wet_reservation(day.isoformat(), pet_id)
         if not reservation:
             continue
         starts = datetime.fromisoformat(reservation["starts_at"])
@@ -77,7 +81,7 @@ def cancel_if_cooldown_invalid(at: datetime, minutes: int) -> bool:
     return cancelled
 
 
-def guard_auto_window(window: str, at: datetime) -> int | None:
+def guard_auto_window(window: str, at: datetime, pet_id: str = "roll_roll") -> int | None:
     """Return the reservation id when this day's window must not dispense."""
     try:
         a, b = window.split("-")
@@ -87,8 +91,8 @@ def guard_auto_window(window: str, at: datetime) -> int | None:
     except ValueError:
         return None
     reservations = (
-        db.get_wet_reservations_for_guard(day.isoformat())
-        + db.get_wet_reservations_for_guard((day + timedelta(days=1)).isoformat())
+        db.get_wet_reservations_for_guard(day.isoformat(), pet_id)
+        + db.get_wet_reservations_for_guard((day + timedelta(days=1)).isoformat(), pet_id)
     )
     for reservation in reservations:
         starts = datetime.fromisoformat(reservation["starts_at"])
@@ -106,10 +110,19 @@ async def check_once(at: datetime | None = None) -> None:
             reservation["id"], "expired", "wet_food_not_recorded", at, notify=True
         )
     for item in db.pending_wet_reservation_notifications():
+        pet_id = item["pet_id"]
+        slot = f"{item['meal_date']} {item['starts_at'][11:16]}–{item['ends_at'][11:16]}"
         if item["status"] == "expired":
-            message = f"🥫 Roll Roll 預留罐頭餐 {item['meal_date']} {item['starts_at'][11:16]}–{item['ends_at'][11:16]} 已結束，未記錄餵罐。公開餵食已恢復原有規則。"
+            message = notify.format_owner_message(
+                "🥫 罐頭餐預約已結束", datetime.fromisoformat(item["ends_at"]), pet_id,
+                [f"📅 預約：{slot}", "📌 未記錄餵罐；公開餵食已恢復原有規則。"],
+            )
         elif item["reason"] == "petkit":
-            message = f"⚠️ 偵測到 PetKit 出糧；{item['meal_date']} 的罐頭餐預約已取消，餐前禁乾糧時間無法保證。"
+            message = notify.format_owner_message(
+                "⚠️ 罐頭餐預約已取消", datetime.fromisoformat(item["updated_at"]), pet_id,
+                [f"📅 預約：{slot}", "🍚 原因：PetKit 偵測到出糧",
+                 "📌 餐前禁乾糧時間無法保證。"],
+            )
         else:
             continue
         if await notify.send(message):

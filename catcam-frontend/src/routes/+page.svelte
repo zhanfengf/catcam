@@ -23,8 +23,8 @@
 
   const translations = {
     zh: {
-      title: '樓下直播',
-      homeTitle: '樓上、樓下直播',
+      title: '家下有寶直播',
+      homeTitle: '家下有寶直播',
       bothCameras: '雙鏡頭',
       backToCameras: '返回雙鏡頭',
       eaterEditTitle: '🐾 進食紀錄更正',
@@ -44,10 +44,11 @@
       cameraDownstairs: '樓下',
       cameraUpstairs: '樓上',
       openCamera: (name) => `放大 ${name} 直播`,
-      peanutTitle: '樓上直播',
+      peanutTitle: '家下有寶直播',
       petRoll: 'Roll Roll',
       petPeanut: '花生',
       peanutFeedBtnReady: '🍚 餵花生',
+      rollOverviewFeedBtnReady: '🍚 餵 Roll Roll',
       peanutHint: (min, portions) => `每 ${min} 分鐘可以餵花生一次（1 號糧倉 ${portions} 份）・每日 07:00 - 23:59 開放`,
       peanutActivityFedMsg: '🍚 啱啱餵咗花生',
       previewBanner: '模擬環境｜所有餵食只寫入測試資料，不會控制真正餵食機',
@@ -66,6 +67,7 @@
       feederOffline: '🔌 餵食機離線',
       streamOffline: '📷 直播中斷，暫時餵唔到',
       fastingBtn: '🍽️ Roll Roll 節食緊，暫時唔餵得',
+      peanutFastingBtn: '🍽️ 花生節食緊，暫時唔餵得',
       fastingSectionTitle: '🍽️ 節食模式',
       fastingStartBtn: '開始節食',
       fastingStarting: '設定緊…',
@@ -104,6 +106,8 @@
       wetReservationEmpty: '未有預約罐頭餐。',
       wetReservationBlocked: 'RollRoll等下食罐罐',
       wetReservationInWindow: 'RollRoll食罐罐時間',
+      peanutWetReservationBlocked: '花生等下食罐罐',
+      peanutWetReservationInWindow: '花生食罐罐時間',
       wetReservationEdit: '改時間',
       wetReservationCancelledByFeed: '已出乾糧，罐頭餐預約取消',
       wetReservationCancelledByCooldown: 'Cooldown 已更新；餐前禁糧時間不足，罐頭餐預約取消',
@@ -173,6 +177,8 @@
       activitySystem: '系統 / system',
       activityFedMsg: '🍚 啱啱餵咗 Roll Roll',
       activityWetFoodMsg: '🥫🐟 啱啱餵咗 Roll Roll 食罐罐',
+      peanutActivityWetFoodMsg: '🥫🐟 啱啱餵咗花生食罐罐',
+      peanutActivityAutoMsg: (w, min) => `🤖 冇人喺 ${w} 餵花生，自動餵咗一份乾糧。下次可以餵：${min} 分鐘後`,
       activityFedPending: '錄影整緊…',
       activityClipMsg: '📹 錄影好咗',
       activityWatch: '睇返錄影',
@@ -181,9 +187,9 @@
       activityError: '攞唔到動態'
     },
     en: {
-      title: 'Downstairs Live',
-      peanutTitle: 'Upstairs Live',
-      homeTitle: 'Upstairs & Downstairs Live',
+      title: 'Family Treasure Live',
+      peanutTitle: 'Family Treasure Live',
+      homeTitle: 'Family Treasure Live',
       bothCameras: 'Both cameras',
       backToCameras: 'Back to both cameras',
       eaterEditTitle: '🐾 Correct who ate',
@@ -206,6 +212,7 @@
       petRoll: 'Roll Roll',
       petPeanut: 'Peanut',
       peanutFeedBtnReady: '🍚 Feed Peanut',
+      rollOverviewFeedBtnReady: '🍚 Feed Roll Roll',
       peanutHint: (min, portions) => `Feed Peanut every ${min} min (${portions} portion from hopper 1) · Open 07:00–23:59 HK time`,
       peanutActivityFedMsg: '🍚 Peanut was just fed',
       previewBanner: 'PREVIEW｜All feeds use test data and never control the real feeder',
@@ -224,6 +231,7 @@
       feederOffline: '🔌 Feeder Offline',
       streamOffline: '📷 Stream down — can’t feed now',
       fastingBtn: '🍽️ Roll Roll is fasting — feeding paused',
+      peanutFastingBtn: '🍽️ Peanut is fasting — feeding paused',
       fastingSectionTitle: '🍽️ Fasting Mode',
       fastingStartBtn: 'Start Fasting',
       fastingStarting: 'Setting…',
@@ -262,6 +270,8 @@
       wetReservationEmpty: 'No wet-food reservation.',
       wetReservationBlocked: 'Roll Roll will have wet food soon',
       wetReservationInWindow: 'Roll Roll wet-food meal time',
+      peanutWetReservationBlocked: 'Peanut will have wet food soon',
+      peanutWetReservationInWindow: 'Peanut wet-food meal time',
       wetReservationEdit: 'Edit time',
       wetReservationCancelledByFeed: 'Kibble dispensed; wet-food reservation cancelled',
       wetReservationCancelledByCooldown: 'Cooldown updated; wet-food reservation cancelled because the preparation time is too short',
@@ -331,6 +341,8 @@
       activitySystem: 'system',
       activityFedMsg: '🍚 Just fed Roll Roll',
       activityWetFoodMsg: '🥫🐟 Just fed Roll Roll wet food',
+      peanutActivityWetFoodMsg: '🥫🐟 Just fed Peanut wet food',
+      peanutActivityAutoMsg: (w, min) => `🤖 No one fed Peanut during ${w}, auto-fed a portion. Next feed in ${min} min`,
       activityFedPending: 'clip rendering…',
       activityClipMsg: '📹 Clip ready',
       activityWatch: 'Watch clip',
@@ -431,6 +443,8 @@
   let selectedPet = null;
   let status = null;
   let overviewStatus = { roll_roll: null, peanut: null };
+  let overviewSecs = { roll_roll: 0, peanut: 0 };
+  let overviewFeeding = null;
   let localWetSecs = 0;
   let localWetEndSecs = 0;
   $: displayTitle = `${selectedPet === null ? t.homeTitle : selectedPet === 'peanut' ? t.peanutTitle : t.title}${status?.preview_mode ? '(dev)' : ''}`;
@@ -511,6 +525,10 @@
         const [roll, peanut] = await Promise.all([getStatus('roll_roll'), getStatus('peanut')]);
         if (selectedPet !== null) return;
         overviewStatus = { roll_roll: roll, peanut };
+        overviewSecs = {
+          roll_roll: roll.seconds_until_next ?? 0,
+          peanut: peanut.seconds_until_next ?? 0
+        };
         status = roll;
         return;
       }
@@ -520,7 +538,7 @@
       localSecs = status.seconds_until_next ?? 0;
       localWetSecs = status.seconds_until_wet_food ?? 0;
       localWetEndSecs = status.seconds_until_wet_food_end ?? 0;
-      if (adminToken && pet === 'roll_roll') loadWetReservations();
+      if (adminToken) loadWetReservations();
     } catch (e) {
       showToast('err', t.connErr);
     }
@@ -548,18 +566,63 @@
     await loadActivity();
   }
 
+  async function onOverviewFeed(pet) {
+    if (feeding || !overviewStatus[pet]?.can_feed) return;
+    feeding = true;
+    overviewFeeding = pet;
+    try {
+      const { httpOk, data } = await feed(pet);
+      if (httpOk && data.ok) {
+        overviewStatus = { ...overviewStatus, [pet]: { ...overviewStatus[pet], ...data } };
+        overviewSecs = { ...overviewSecs, [pet]: data.seconds_until_next ?? 0 };
+        showToast('ok', data.message || t.fedFallback);
+      } else {
+        showToast('warn', data.message || t.cantFeedFallback);
+      }
+      await refresh();
+    } catch (e) {
+      showToast('err', t.connErr);
+    } finally {
+      feeding = false;
+      overviewFeeding = null;
+    }
+  }
+
+  function overviewFeedLabel(pet, tr, seconds, st, pendingPet) {
+    const name = pet === 'peanut' ? tr.peanutFeedBtnReady : tr.rollOverviewFeedBtnReady;
+    if (!st) return tr.activityLoading;
+    if (pendingPet === pet) return tr.feedBtnFeeding;
+    if (st.can_feed) return name;
+    if (st.reason === 'fasting') return pet === 'peanut' ? tr.peanutFastingBtn : tr.fastingBtn;
+    if (st.reason === 'wet_food_reserved') return pet === 'peanut' ? tr.peanutWetReservationBlocked : tr.wetReservationBlocked;
+    if (st.reason === 'ha_offline') return tr.feederOffline;
+    if (st.reason === 'stream_offline') return tr.streamOffline;
+    return `${name} ${fmt(seconds, tr)}`.trim();
+  }
+
   async function switchPet(pet) {
     if (pet === selectedPet || feeding) return;
+    // VideoRTC keeps its active WebSocket when `src` changes. Stop the old
+    // connection before Svelte replaces the player for the other camera.
+    videoRtcEl?.ondisconnect?.();
     selectedPet = pet;
     status = null;
     activity = null;
     recordings = null;
+    autoFeedDraft = null;
+    wetReservationDraft = null;
+    wetReservations = [];
+    history = null;
     cameraConnected = false;
     await tick();
     initCamera();
     refresh();
     if (pet !== null) loadActivity();
-    if (adminToken && pet !== null) loadAdminEvents(true);
+    if (adminToken && pet !== null) {
+      loadAdminEvents(true);
+      loadHistory();
+      loadWetReservations();
+    }
   }
 
   // tr is passed explicitly (not read from the closed-over `t`) so Svelte's
@@ -744,7 +807,7 @@
     if (!adminToken) return;
     historyLoading = true;
     historyError = false;
-    const { httpOk, data } = await adminHistory(adminToken);
+    const { httpOk, data } = await adminHistory(adminToken, selectedPet ?? 'roll_roll');
     historyLoading = false;
     if (httpOk && data.ok) {
       history = data.petkit_log || [];
@@ -823,7 +886,7 @@
   async function onAdminFeed() {
     if (adminFeeding || !adminToken) return;
     adminFeeding = true;
-    const { httpOk, data } = await adminFeed(adminToken);
+    const { httpOk, data } = await adminFeed(adminToken, selectedPet);
     adminFeeding = false;
     if (httpOk && data.ok) {
       showToast(data.reservation_cancelled ? 'warn' : 'ok',
@@ -842,7 +905,7 @@
   async function onAdminFeedTest() {
     if (adminTesting || !adminToken) return;
     adminTesting = true;
-    const { httpOk, data } = await adminFeedTest(adminToken);
+    const { httpOk, data } = await adminFeedTest(adminToken, selectedPet);
     adminTesting = false;
     if (httpOk && data.ok) {
       showToast(data.reservation_cancelled ? 'warn' : 'ok',
@@ -861,7 +924,7 @@
   async function onWetFood() {
     if (wetFoodFeeding || !adminToken) return;
     wetFoodFeeding = true;
-    const { httpOk, data } = await adminWetFood(adminToken);
+    const { httpOk, data } = await adminWetFood(adminToken, selectedPet);
     wetFoodFeeding = false;
     if (httpOk && data.ok) {
       showToast('ok', data.message || t.wetFoodFallback);
@@ -946,7 +1009,7 @@
 
   async function loadWetReservations() {
     if (!adminToken) return;
-    const { httpOk, data } = await adminGetWetReservation(adminToken);
+    const { httpOk, data } = await adminGetWetReservation(adminToken, selectedPet ?? 'roll_roll');
     if (httpOk && data.ok) wetReservations = data.reservations ?? [];
   }
 
@@ -955,7 +1018,7 @@
     wetReservationError = '';
     savingWetReservation = true;
     const { httpOk, data } = await adminSaveWetReservation(
-      adminToken, wetReservationDraft.date, wetReservationDraft.start, wetReservationDraft.end
+      adminToken, wetReservationDraft.date, wetReservationDraft.start, wetReservationDraft.end, selectedPet
     );
     savingWetReservation = false;
     if (httpOk && data.ok) {
@@ -970,7 +1033,7 @@
 
   async function onCancelWetReservation(date) {
     if (!adminToken) return;
-    const { httpOk, data } = await adminCancelWetReservation(adminToken, date);
+    const { httpOk, data } = await adminCancelWetReservation(adminToken, date, selectedPet);
     if (httpOk && data.ok) {
       showToast('ok', t.wetReservationCancelled);
       await loadWetReservations();
@@ -1035,7 +1098,7 @@
       windows.push(window);
     }
     savingAutoFeed = true;
-    const { httpOk, data } = await adminSetAutoFeed(adminToken, windows);
+    const { httpOk, data } = await adminSetAutoFeed(adminToken, windows, selectedPet);
     savingAutoFeed = false;
     if (httpOk && data.ok) {
       // reflect the server's validated/normalised list back into the pickers
@@ -1069,7 +1132,7 @@
   async function onStartFasting() {
     if (startingFasting || !adminToken) return;
     startingFasting = true;
-    const { httpOk, data } = await adminSetFasting(adminToken, '');
+    const { httpOk, data } = await adminSetFasting(adminToken, '', selectedPet);
     startingFasting = false;
     if (httpOk && data.ok) {
       showToast('ok', t.fastingStarted);
@@ -1085,7 +1148,7 @@
   async function onClearFasting() {
     if (clearingFasting || !adminToken) return;
     clearingFasting = true;
-    const { httpOk, data } = await adminClearFasting(adminToken);
+    const { httpOk, data } = await adminClearFasting(adminToken, selectedPet);
     clearingFasting = false;
     if (httpOk && data.ok) {
       showToast('ok', t.fastingCleared);
@@ -1104,11 +1167,11 @@
     : canFeed
       ? selectedPet === 'peanut' ? t.peanutFeedBtnReady : t.feedBtnReady
       : status?.reason === 'fasting'
-        ? t.fastingBtn
+        ? selectedPet === 'peanut' ? t.peanutFastingBtn : t.fastingBtn
         : status?.reason === 'wet_food_reserved'
           ? status.wet_food_in_window
-            ? `${t.wetReservationInWindow} ${fmt(localWetEndSecs, t)}`.trim()
-            : `${t.wetReservationBlocked} ${fmt(localWetSecs, t)}`.trim()
+            ? `${selectedPet === 'peanut' ? t.peanutWetReservationInWindow : t.wetReservationInWindow} ${fmt(localWetEndSecs, t)}`.trim()
+            : `${selectedPet === 'peanut' ? t.peanutWetReservationBlocked : t.wetReservationBlocked} ${fmt(localWetSecs, t)}`.trim()
         : status?.reason === 'ha_offline'
           ? t.feederOffline
           : status?.reason === 'stream_offline'
@@ -1184,7 +1247,13 @@
     activityTimer = setInterval(loadActivity, 30000);
     tickTimer = setInterval(() => {
       if (localSecs > 0) localSecs -= 1;
-      else if (status && !status.can_feed) refresh();
+      else if (selectedPet !== null && status && !status.can_feed) refresh();
+      if (selectedPet === null) {
+        overviewSecs = {
+          roll_roll: Math.max(0, overviewSecs.roll_roll - 1),
+          peanut: Math.max(0, overviewSecs.peanut - 1)
+        };
+      }
       if (localWetSecs > 0) localWetSecs -= 1;
       if (localWetEndSecs > 0) localWetEndSecs -= 1;
       // while the feeder/stream is offline, poll faster than the 15s main
@@ -1240,9 +1309,7 @@
       <span class="logo" on:click={onLogoClick}>🐱</span>
       <div class="brand-title">
         <h1>{displayTitle}</h1>
-        {#if selectedPet === 'roll_roll'}
-          <button class="info-btn" on:click={openInfoModal} aria-label={t.infoLabel}>ⓘ</button>
-        {/if}
+        <button class="info-btn" on:click={openInfoModal} aria-label={t.infoLabel}>ⓘ</button>
       </div>
     </div>
     <div class="header-right">
@@ -1279,16 +1346,26 @@
   {#if selectedPet === null}
     <section class="overview" aria-label={t.bothCameras}>
       <div class="overview-grid">
-        <button class="overview-card" type="button" on:click={() => switchPet('peanut')} aria-label={t.openCamera(t.cameraUpstairs)}>
-          <video-rtc class="stage-cam" bind:this={overviewPeanutRtcEl}></video-rtc>
-          <span class="overview-name">{t.cameraUpstairs}</span>
-          <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
-        </button>
-        <button class="overview-card" type="button" on:click={() => switchPet('roll_roll')} aria-label={t.openCamera(t.cameraDownstairs)}>
-          <video-rtc class="stage-cam" bind:this={overviewRollRtcEl}></video-rtc>
-          <span class="overview-name">{t.cameraDownstairs}</span>
-          <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
-        </button>
+        <div class="overview-item">
+          <button class="overview-card" type="button" on:click={() => switchPet('peanut')} aria-label={t.openCamera(t.cameraUpstairs)}>
+            <video-rtc class="stage-cam" bind:this={overviewPeanutRtcEl}></video-rtc>
+            <span class="overview-name">{t.cameraUpstairs}</span>
+            <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
+          </button>
+          <button class="overview-feed-btn" type="button" class:ready={overviewStatus.peanut?.can_feed} disabled={feeding || !overviewStatus.peanut?.can_feed} on:click={() => onOverviewFeed('peanut')}>
+            {overviewFeedLabel('peanut', t, overviewSecs.peanut, overviewStatus.peanut, overviewFeeding)}
+          </button>
+        </div>
+        <div class="overview-item">
+          <button class="overview-card" type="button" on:click={() => switchPet('roll_roll')} aria-label={t.openCamera(t.cameraDownstairs)}>
+            <video-rtc class="stage-cam" bind:this={overviewRollRtcEl}></video-rtc>
+            <span class="overview-name">{t.cameraDownstairs}</span>
+            <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
+          </button>
+          <button class="overview-feed-btn" type="button" class:ready={overviewStatus.roll_roll?.can_feed} disabled={feeding || !overviewStatus.roll_roll?.can_feed} on:click={() => onOverviewFeed('roll_roll')}>
+            {overviewFeedLabel('roll_roll', t, overviewSecs.roll_roll, overviewStatus.roll_roll, overviewFeeding)}
+          </button>
+        </div>
       </div>
     </section>
   {:else}
@@ -1303,7 +1380,9 @@
   <div class="live-layout">
     <div class="live-main">
       <section class="stage">
-        <video-rtc class="stage-cam" bind:this={videoRtcEl}></video-rtc>
+        {#key selectedPet}
+          <video-rtc class="stage-cam" bind:this={videoRtcEl}></video-rtc>
+        {/key}
         <button class="music-control" type="button" on:click={toggleMusic} aria-label={musicPlaying ? t.musicPause : t.musicPlay} title={musicPlaying ? t.musicPause : t.musicPlay} aria-pressed={musicPlaying}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M11 5 6 9H3v6h3l5 4V5Z" />
@@ -1377,9 +1456,9 @@
                     {line.source === 'auto' ? '🤖' : line.source === 'admin_wet_food' ? '🥫🐟' : '🍚'}
                     {t.eaterCorrected(eaterNames(line.eater_mode, line.pet_id))}
                   {:else if line.source === 'auto' && line.note}
-                    {t.activityAutoMsg(line.note, status?.cooldown_minutes ?? 120)}
+                    {selectedPet === 'peanut' ? t.peanutActivityAutoMsg(line.note, status?.cooldown_minutes ?? 120) : t.activityAutoMsg(line.note, status?.cooldown_minutes ?? 120)}
                   {:else if line.source === 'admin_wet_food'}
-                    {t.activityWetFoodMsg}
+                    {selectedPet === 'peanut' ? t.peanutActivityWetFoodMsg : t.activityWetFoodMsg}
                   {:else}
                     {selectedPet === 'peanut' ? t.peanutActivityFedMsg : t.activityFedMsg}
                   {/if}
@@ -1394,8 +1473,9 @@
   </div>
   {/if}
 
-  {#if adminToken && selectedPet === 'roll_roll'}
+  {#if adminToken && selectedPet !== null}
     <section class="admin-panel">
+      <h2>{selectedPet === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs} · Admin</h2>
       {#if status}
         <div class="stat">
           <span class="k">{t.fedToday}</span>
@@ -1650,9 +1730,6 @@
     </section>
   {/if}
 
-  {#if adminToken && selectedPet === 'peanut'}
-    <button class="admin-downstairs-link" type="button" on:click={() => switchPet('roll_roll')}>{t.adminDownstairsLink} →</button>
-  {/if}
 
   {#if toast}
     <div class="toast {toast.type}">{toast.text}</div>
@@ -1829,6 +1906,8 @@
   .overview { position: relative; }
   .overview-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
   @media (min-width: 700px) { .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .overview-item { position: relative; min-width: 0; }
+  .overview-feed-btn { z-index: 1; }
   .overview-card {
     position: relative;
     display: block;
@@ -1851,8 +1930,8 @@
     color: #fff;
     font-weight: 700;
   }
-  .overview-name { left: 12px; bottom: 12px; font-size: 18px; }
-  .overview-live { right: 12px; bottom: 12px; font-size: 12px; color: #9bf2d2; }
+  .overview-name { left: 12px; top: 12px; font-size: 18px; }
+  .overview-live { right: 12px; top: 12px; font-size: 12px; color: #9bf2d2; }
   .overview-live.offline { color: #ddd; }
   .music-control.header-music-control { position: static; width: 32px; height: 32px; flex-shrink: 0; }
   .pet-switch {
@@ -2125,7 +2204,7 @@
     border-radius: 4px;
     pointer-events: none;
   }
-  .stage-feed-btn {
+  .stage-feed-btn, .overview-feed-btn {
     position: absolute;
     bottom: 14px;
     left: 14px;
@@ -2144,13 +2223,13 @@
     cursor: not-allowed;
     transition: transform 0.08s ease, filter 0.15s ease;
   }
-  .stage-feed-btn.ready {
+  .stage-feed-btn.ready, .overview-feed-btn.ready {
     color: var(--mint);
     background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
     border: none;
     cursor: var(--cursor-pointer);
   }
-  .stage-feed-btn.ready:active {
+  .stage-feed-btn.ready:active, .overview-feed-btn.ready:active {
     transform: translateY(2px);
   }
   .stage-feed-btn:disabled {

@@ -1,10 +1,27 @@
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from .config import get_settings
 
 log = logging.getLogger("catcam.notify")
+
+
+def format_owner_message(title: str, when: datetime, pet_id: str,
+                         details: list[str], clip_url: str | None = None,
+                         recording: bool = False) -> str:
+    """Keep existing owner alerts readable and consistent across both feeders."""
+    if pet_id not in ("roll_roll", "peanut"):
+        raise ValueError("invalid pet_id")
+    location = "樓上｜花生機" if pet_id == "peanut" else "樓下｜Roll Roll 餵食機"
+    local = when.astimezone(ZoneInfo("Asia/Hong_Kong"))
+    lines = [title, f"🕐 時間：{local.strftime('%Y-%m-%d %H:%M')}（香港時間）",
+             f"📍 位置：{location}", *details]
+    if recording:
+        lines.append(f"📹 錄影：{clip_url or '未能製作'}")
+    return "\n".join(lines)
 
 
 async def send(text: str) -> bool:

@@ -109,7 +109,10 @@ class WetReservationTests(unittest.TestCase):
             asyncio.run(wet_reservation.check_once(at(3, 17, 1)))
             asyncio.run(wet_reservation.check_once(at(3, 17, 2)))
         self.assertEqual(sent.await_count, 1)
-        self.assertIn("PetKit", sent.await_args.args[0])
+        message = sent.await_args.args[0]
+        self.assertIn("PetKit", message)
+        self.assertIn("🕐 時間：2026-11-03 17:00（香港時間）", message)
+        self.assertIn("📍 位置：樓下｜Roll Roll 餵食機", message)
 
     def test_expiry_restores_public_rule_and_notifies(self):
         wet_reservation.save("2026-11-03", "18:30", "19:30", at(3, 12))
@@ -117,7 +120,10 @@ class WetReservationTests(unittest.TestCase):
         with patch("app.wet_reservation.notify.send", sent):
             asyncio.run(wet_reservation.check_once(at(3, 19, 30)))
         self.assertIsNone(db.get_wet_reservation("2026-11-03"))
-        self.assertIn("未記錄餵罐", sent.await_args.args[0])
+        message = sent.await_args.args[0]
+        self.assertIn("未記錄餵罐", message)
+        self.assertIn("📅 預約：2026-11-03 18:30–19:30", message)
+        self.assertIn("📍 位置：樓下｜Roll Roll 餵食機", message)
 
 
 if __name__ == "__main__":

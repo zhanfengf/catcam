@@ -54,32 +54,26 @@ async def _notify_visitor_feed(when: datetime, visitor: dict, clip_name: str | N
     s = get_settings()
     ip = visitor.get("ip") or "?"
     country = visitor.get("country") or "?"
-    lines = [
-        f"🍚 有訪客餵咗 {'花生' if pet_id == 'peanut' else 'Roll Roll'}",
-        f"🕐 {when.strftime('%Y-%m-%d %H:%M')}",
-        f"🌐 {ip} · {country}",
-    ]
-    if clip_name:
-        lines.append(f"📹 {s.public_base_url.rstrip('/')}/clips/{clip_name}")
-    else:
-        lines.append("📹（今次錄影整唔到）")
-    await notify.send("\n".join(lines))
+    clip_url = f"{s.public_base_url.rstrip('/')}/clips/{clip_name}" if clip_name else None
+    await notify.send(notify.format_owner_message(
+        "🍚 訪客出糧", when, pet_id,
+        [f"🌐 訪客：{ip} · {country}"], clip_url, recording=True,
+    ))
 
 
-async def _notify_auto_feed(when: datetime, clip_name: str | None) -> None:
+async def _notify_auto_feed(when: datetime, clip_name: str | None,
+                            pet_id: str = "roll_roll", window: str | None = None) -> None:
     """Notify the owner about a CatCam scheduler feed, without IP metadata."""
     s = get_settings()
-    lines = [
-        "🤖 自動餵食咗 Roll Roll",
-        f"🕐 {when.strftime('%Y-%m-%d %H:%M')}",
-    ]
-    if clip_name:
-        lines.append(
-            f"📹 錄影片段：{s.public_base_url.rstrip('/')}/clips/{clip_name}"
-        )
+    details = [f"📅 自動時段：{window}"] if window else []
+    if pet_id == "peanut":
+        details.append(f"🍚 出糧：1 號糧倉，{s.peanut_feed_portions} 份")
     else:
-        lines.append("📹 錄影片段整唔到")
-    await notify.send("\n".join(lines))
+        details.append(f"🍚 出糧：{s.feed_amount}g")
+    clip_url = f"{s.public_base_url.rstrip('/')}/clips/{clip_name}" if clip_name else None
+    await notify.send(notify.format_owner_message(
+        "🤖 自動出糧", when, pet_id, details, clip_url, recording=True,
+    ))
 
 
 async def _record_clip(
@@ -87,6 +81,7 @@ async def _record_clip(
     visitor: dict | None = None,
     source: str = "visitor",
     pet_id: str = "roll_roll",
+    auto_window: str | None = None,
 ) -> None:
     s = get_settings()
     final_path = recordings_dir(pet_id) / (when.strftime(FILENAME_FMT) + ".mp4")
@@ -160,7 +155,7 @@ async def _record_clip(
     if visitor and get_settings().notify_visitor_feeds:
         await _notify_visitor_feed(when, visitor, clip_name, pet_id)
     elif source == "auto" and get_settings().notify_auto_feeds:
-        await _notify_auto_feed(when, clip_name)
+        await _notify_auto_feed(when, clip_name, pet_id, auto_window)
 
 
 async def _record_clip_live_export(final_path: Path, seconds: int,
@@ -242,14 +237,13 @@ def _resolve_feed_source(when: datetime, pet_id: str = "roll_roll") -> tuple[str
     else keeps the historical ``visitor`` fallback used for PetKit app and
     physical-button dispenses.
     """
-    if pet_id == "roll_roll":
-        auto_window = db.pop_auto_feed_pending(when, 90)
-        if auto_window:
-            return "auto", auto_window, None
-        if db.pop_admin_feed_pending(when, 90):
-            return "admin", None, None
-        if db.pop_admin_test_pending(when, 90):
-            return "admin_test", None, None
+    auto_window = db.pop_auto_feed_pending(when, 90, pet_id)
+    if auto_window:
+        return "auto", auto_window, None
+    if db.pop_admin_feed_pending(when, 90, pet_id):
+        return "admin", None, None
+    if db.pop_admin_test_pending(when, 90, pet_id):
+        return "admin_test", None, None
     visitor = db.pop_visitor_feed_pending(when, 90, pet_id)
     if visitor:
         return "visitor", None, visitor
@@ -265,9 +259,9 @@ def _record_detected_feed(when: datetime, pet_id: str = "roll_roll") -> tuple[st
         # public cooldown from detection time.
         db.set_last_fed_at(when, pet_id)
     db.add_feed_event(when, source=source, note=note, pet_id=pet_id)
-    if source == "petkit" and pet_id == "roll_roll":
+    if source == "petkit":
         from . import wet_reservation
-        wet_reservation.complete_or_cancel_for_feed(when, "petkit")
+        wet_reservation.complete_or_cancel_for_feed(when, "petkit", pet_id)
     return source, note, visitor
 
 
@@ -288,7 +282,7 @@ async def _poll_loop(pet_id: str) -> None:
                 # if the scheduler just dispensed (marker set <90s ago), tag
                 # this event as that auto-feed so the feed shows the 🤖 line
                 source, note, visitor = _record_detected_feed(when, pet_id)
-                asyncio.create_task(_record_clip(when, visitor, source, pet_id))
+                asyncio.create_task(_record_clip(when, visitor, source, pet_id, note))
             last_val = val
 
 

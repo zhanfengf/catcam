@@ -467,6 +467,7 @@ class AdminEndpointTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main, "check_ip", return_value=True),
             patch.object(main, "get_settings", return_value=settings),
             patch.object(main.db, "get_last_fed_at", side_effect=[None, fed_at]),
+            patch.object(main.db, "get_fasting", return_value={"active": False, "reason": ""}),
             patch.object(main, "build_status", side_effect=[ready, cooldown]),
             patch.object(main, "now", return_value=fed_at),
             patch.object(main.ha, "dispense", new_callable=AsyncMock) as dispense,
@@ -597,12 +598,13 @@ class RecorderNotificationTests(unittest.IsolatedAsyncioTestCase):
                     new_callable=AsyncMock,
                 ) as notify_visitor,
             ):
-                await recorder._record_clip(fed_at, visitor=None, source="auto")
+                await recorder._record_clip(fed_at, visitor=None, source="auto",
+                                            auto_window="07:00-07:30")
 
         clip_name = "2026-10-30_073000.mp4"
         set_clip.assert_called_once()
         self.assertEqual(set_clip.call_args.args[:2], (fed_at, clip_name))
-        notify_auto.assert_awaited_once_with(fed_at, clip_name)
+        notify_auto.assert_awaited_once_with(fed_at, clip_name, "roll_roll", "07:00-07:30")
         notify_visitor.assert_not_awaited()
 
     async def test_auto_feed_notification_has_clip_but_no_ip(self):
@@ -610,15 +612,18 @@ class RecorderNotificationTests(unittest.IsolatedAsyncioTestCase):
         clip_name = "2026-10-30_073000.mp4"
 
         with patch.object(recorder.notify, "send", new_callable=AsyncMock) as send:
-            await recorder._notify_auto_feed(fed_at, clip_name)
+            await recorder._notify_auto_feed(fed_at, clip_name, window="07:00-07:30")
 
         send.assert_awaited_once()
         message = send.await_args.args[0]
         self.assertEqual(
             message,
-            "🤖 自動餵食咗 Roll Roll\n"
-            "🕐 2026-10-30 07:30\n"
-            "📹 錄影片段：https://cat.kelvinp.work/clips/2026-10-30_073000.mp4",
+            "🤖 自動出糧\n"
+            "🕐 時間：2026-10-30 07:30（香港時間）\n"
+            "📍 位置：樓下｜Roll Roll 餵食機\n"
+            "📅 自動時段：07:00-07:30\n"
+            "🍚 出糧：10g\n"
+            "📹 錄影：https://cat.kelvinp.work/clips/2026-10-30_073000.mp4",
         )
         self.assertNotIn("IP", message)
         self.assertNotIn("🌐", message)
@@ -630,9 +635,33 @@ class RecorderNotificationTests(unittest.IsolatedAsyncioTestCase):
             await recorder._notify_auto_feed(fed_at, None)
 
         message = send.await_args.args[0]
-        self.assertIn("🤖 自動餵食咗 Roll Roll", message)
-        self.assertIn("📹 錄影片段整唔到", message)
+        self.assertIn("🤖 自動出糧", message)
+        self.assertIn("📹 錄影：未能製作", message)
         self.assertNotIn("🌐", message)
+
+    async def test_peanut_auto_notification_names_hopper_and_uses_peanut_clip(self):
+        fed_at = datetime(2026, 12, 21, 18, 30, tzinfo=HK)
+        with patch.object(recorder.notify, "send", new_callable=AsyncMock) as send:
+            await recorder._notify_auto_feed(
+                fed_at, "peanut/2026-12-21_183000.mp4", "peanut", "18:00-18:30")
+        message = send.await_args.args[0]
+        self.assertIn("📍 位置：樓上｜花生機", message)
+        self.assertIn("📅 自動時段：18:00-18:30", message)
+        self.assertIn("🍚 出糧：1 號糧倉，1 份", message)
+        self.assertIn("/clips/peanut/2026-12-21_183000.mp4", message)
+        self.assertNotIn("🌐", message)
+
+    async def test_visitor_notification_has_identity_but_no_claim_cat_ate(self):
+        fed_at = datetime(2026, 12, 21, 18, 30, tzinfo=HK)
+        with patch.object(recorder.notify, "send", new_callable=AsyncMock) as send:
+            await recorder._notify_visitor_feed(
+                fed_at, {"ip": "203.0.113.7", "country": "HK"}, None, "peanut")
+        message = send.await_args.args[0]
+        self.assertIn("🍚 訪客出糧", message)
+        self.assertIn("📍 位置：樓上｜花生機", message)
+        self.assertIn("🌐 訪客：203.0.113.7 · HK", message)
+        self.assertIn("📹 錄影：未能製作", message)
+        self.assertNotIn("餵咗花生", message)
 
 
 if __name__ == "__main__":

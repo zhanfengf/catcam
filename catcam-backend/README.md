@@ -46,6 +46,7 @@ DB 建立模擬 `feed_log`／`feed_event`，永遠不呼叫 `ha.dispense()`。`/
 | GET | `/pets/peanut/activity` | 花生餵食機的動態。 |
 | GET | `/pets/peanut/recordings` | 花生餵食機的錄影片段。 |
 | POST | `/admin/feed` | HMAC 簽署的強制餵食，可繞過 cooldown 及開放時間；成功後重新開始公開 cooldown。 |
+| GET / POST | `/pets/peanut/admin/{action}` | 花生獨立 Admin：`feed`、`feed-test`、`wet-food`、`wet-food-reservation`、`wet-food-reservation/cancel`、`fasting`、`fasting/clear`、`auto-feed`、`history`；HMAC 必須簽署完整路徑。 |
 | POST | `/admin/feed-test` | HMAC 簽署的模擬餵食。真正出糧以測試完整 pipeline，但不影響公開 cooldown 或「訪客餵食咗」次數。 |
 | POST | `/admin/wet-food` | HMAC 簽署的餵罐罐紀錄。重新開始公開 cooldown，但不呼叫 HA、不出乾糧、不錄影。 |
 | GET / POST | `/admin/wet-food-reservation` | HMAC 簽署。列出預約；或儲存指定香港日期、同日 15–120 分鐘的罐頭餐時段。 |
@@ -60,6 +61,12 @@ DB 建立模擬 `feed_log`／`feed_event`，永遠不呼叫 `ha.dispense()`。`/
 | GET | `/admin/history` | HMAC 簽署。直接讀取 PetKit 今日出糧紀錄，不是本網站自己的 log。 |
 | GET | `/recordings` | 公開。列出本星期的 60 秒餵食影片，包括檔名及時間。 |
 | GET | `/activity` | 公開。回傳 Roll Roll 今日兩階段餵食動態（`fed_at`、`clip`、`clip_ready_at`）。 |
+
+樓上／樓下的 `auto_feed_windows`、`auto_feed_handled`、`auto_feed_pending`、
+`fasting`、Admin 出糧標記及 `wet_food_reservation.pet_id` 分開保存。
+樓下原有 state key 及舊預約資料保留為 `roll_roll`。兩邊共用 Cooldown 分鐘數及公告；
+每邊用自己的 `last_fed_at` 計算倒數。Preview 不呼叫 Home Assistant，正式版須在
+Preview 驗證後另行部署。
 | GET | `/health` | 服務存活檢查。 |
 
 `POST /feed` 成功時回傳 `200`；不在開放時間回傳 `403`；cooldown 或洗版回傳
@@ -313,11 +320,27 @@ ffmpeg 會持續寫出包含數據的約 5 秒片段；`stream_online()` 只需�
 
 ### 中斷提示（Telegram）
 
-`app/notify.py` 提供選用 push 通知。中斷持續超過
-`stream_recover_after_seconds` 後，streamwatch 只發送**一則**「🔴 直播斷咗」；
-短暫抖動不會通知。恢復時再發送附中斷時長的「🟢 復原咗」。通知採用
+`app/notify.py` 提供選用 push 通知。Preview 版本會分別監察樓上與樓下直播。
+中斷持續超過 `stream_recover_after_seconds` 後，每個鏡頭只發送**一則**斷流通知；
+短暫抖動不會通知。恢復時再發送附中斷時長的復原通知。例如：
+
+```
+🔴 直播中斷
+🕐 時間：2026-12-21 18:30（香港時間）
+📍 位置：樓上｜花生機
+⏱️ 已中斷：約 75 秒
+
+🟢 直播恢復
+🕐 時間：2026-12-21 18:32（香港時間）
+📍 位置：樓上｜花生機
+⏱️ 中斷時間：約 120 秒
+📌 直播畫面已恢復。
+```
+
+樓下保留原有自動修復流程；樓上目前只偵測及通知，不會重啟樓下 go2rtc。
+通知採用
 fire-and-forget，Telegram 不會阻塞監察 loop；未設定憑證時則完全 no-op，
-看門狗仍會靜默偵測及自動修復。
+看門狗仍會靜默偵測，樓下亦會按設定自動修復。
 
 Backend 啟動時會安裝敏感 URL logging filter。即使 `httpx` 或通知模組記錄完整
 Telegram API request URL，當中的 bot token 亦會先被改寫成 `[REDACTED]` 才輸出到
@@ -339,14 +362,18 @@ systemd journal，避免日後查閱或匯出 journal 時洩漏憑證。這項�
 
 ### 訪客餵食提示（Telegram）
 
+以下統一格式目前只部署在 Preview；正式版尚未更新。Preview 沒有 Telegram 憑證，
+故只可驗證訊息產生邏輯，不會向真實帳戶推送。
+
 使用相同 Telegram 憑證後，每次**真正網站訪客餵食**的影片準備好時，亦會發送
 提示。通知約在餵食 1 分鐘後送出，屆時影片連結已可使用：
 
 ```
-🍚 有訪客餵咗 Roll Roll
-🕐 2026-10-27 08:41
-🌐 203.0.113.45 · HK
-📹 餵食片段連結
+🍚 訪客出糧
+🕐 時間：2026-10-27 08:41（香港時間）
+📍 位置：樓下｜Roll Roll 餵食機
+🌐 訪客：203.0.113.45 · HK
+📹 錄影：餵食片段連結
 ```
 
 接線方式如下：`/feed` 會把訪客 IP 及國家暫存在短期
@@ -364,30 +391,39 @@ CatCam 自動餵食安全網成功出糧後，recorder 會照常製作餵食影�
 發送 Telegram 通知。由於這次出糧由系統排程觸發，通知不會顯示 IP 或國家：
 
 ```
-🤖 自動餵食咗 Roll Roll
-🕐 2026-10-30 07:30
-📹 錄影片段：餵食片段連結
+🤖 自動出糧
+🕐 時間：2026-10-30 07:30（香港時間）
+📍 位置：樓下｜Roll Roll 餵食機
+📅 自動時段：07:00-07:30
+🍚 出糧：10g
+📹 錄影：餵食片段連結
 ```
 
 通知共用 `TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID` 及 `PUBLIC_BASE_URL`；設定
 `notify_auto_feeds=false` 可單獨關閉自動餵食通知，而不影響訪客餵食或直播中斷通知。
+樓上通知顯示「樓上｜花生機」及「1 號糧倉，1 份」，只表示餵食機出糧，
+不推斷花生實際有沒有吃到。上述兩類通知只在影片製作後發送；若無片會寫「錄影：未能製作」。
 
 ### 連續 5 小時沒有餵食提示（Telegram）
 
-`app/feedwatch.py` 每 60 秒讀取最新一筆 `feed_event`。事件來源不受公開餵食時間
+Preview 版本的 `app/feedwatch.py` 每 60 秒**分別**讀取 Roll Roll 與花生機最新一筆
+`feed_event`，各自計算及去重；正式版尚未部署花生監察。事件來源不受公開餵食時間
 限制：網站訪客、Admin、餵罐罐、CatCam 自動餵食、PetKit App、機身按鈕及 PetKit
 排程都會重設 5 小時計時。因此即使 06:00 的自動餵食發生在公開時間外，只要之後
 沒有新事件，提示時間便是 11:00，而不是由 07:00 重新起計。
 
 Telegram 只會在公開餵食時間內發送；如果 5 小時門檻在凌晨達到，會延至下一次
 公開時間開始才通知。同一筆最後餵食只提醒一次，成功發送後以
-`state.feed_inactivity_alert_key` 保存對應 `feed_event.id`；有新事件後才會啟動下一輪。
+`state.feed_inactivity_alert_key`（樓下）或 `state.feed_inactivity_alert_key_peanut`（樓上）
+保存對應 `feed_event.id`；有新事件後才會啟動該鏡頭的下一輪。
 如果 Telegram 拒絕或連線失敗，系統不會寫入去重 key，下一次檢查仍會重試。
 
 ```
-⚠️ Roll Roll 已經連續 5 小時冇餵食紀錄
-🕐 最後餵食：2026-10-30 06:00
-🍚 請檢查糧兜、餵食機同 Roll Roll
+⚠️ Roll Roll 連續 5 小時冇餵食紀錄
+🕐 時間：2026-10-30 11:00（香港時間）
+📍 位置：樓下｜Roll Roll 餵食機
+🍚 最後餵食紀錄：2026-10-30 06:00
+📌 請檢查糧兜、餵食機同 Roll Roll
 ```
 
 設定 `feed_inactivity_alert_enabled=false` 可停用；門檻可用

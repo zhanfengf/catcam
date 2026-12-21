@@ -56,7 +56,8 @@ def normalise_windows(raw: object) -> tuple[list[str], list[str]]:
     return windows, invalid
 
 
-def replace_windows(windows: list[str], saved_at: datetime) -> list[str]:
+def replace_windows(windows: list[str], saved_at: datetime,
+                    pet_id: str = "roll_roll") -> list[str]:
     """Save a schedule, prune obsolete handled keys and defer past new slots.
 
     A newly-added window that has already ended today starts tomorrow instead
@@ -64,8 +65,8 @@ def replace_windows(windows: list[str], saved_at: datetime) -> list[str]:
     Existing windows keep their handled date so an ordinary save cannot erase
     today's duplicate-feed protection.
     """
-    previous = set(db.get_auto_feed_windows())
-    handled = db.get_auto_feed_handled()
+    previous = set(db.get_auto_feed_windows(pet_id))
+    handled = db.get_auto_feed_handled(pet_id)
     today = saved_at.date().isoformat()
     current_t = saved_at.timetz().replace(tzinfo=None)
     deferred: list[str] = []
@@ -80,8 +81,8 @@ def replace_windows(windows: list[str], saved_at: datetime) -> list[str]:
             deferred.append(window)
 
     handled = {window: handled[window] for window in windows if window in handled}
-    db.set_auto_feed_windows(windows)
-    db.set_auto_feed_handled(handled)
+    db.set_auto_feed_windows(windows, pet_id)
+    db.set_auto_feed_handled(handled, pet_id)
     return deferred
 
 
@@ -90,7 +91,7 @@ def scheduler_lock() -> asyncio.Lock:
     return _scheduler_lock
 
 
-def mark_windows_covered(fed_at: datetime) -> list[str]:
+def mark_windows_covered(fed_at: datetime, pet_id: str = "roll_roll") -> list[str]:
     """Mark every auto-feed window containing `fed_at` as handled today.
 
     Called immediately after an owner force-feed succeeds, instead of waiting
@@ -102,10 +103,10 @@ def mark_windows_covered(fed_at: datetime) -> list[str]:
     """
     current_t = fed_at.timetz().replace(tzinfo=None)
     today = fed_at.date().isoformat()
-    handled = db.get_auto_feed_handled()
+    handled = db.get_auto_feed_handled(pet_id)
     marked: list[str] = []
 
-    for window in db.get_auto_feed_windows():
+    for window in db.get_auto_feed_windows(pet_id):
         parsed = parse_window(window)
         if not parsed:
             continue
@@ -115,21 +116,22 @@ def mark_windows_covered(fed_at: datetime) -> list[str]:
             marked.append(window)
 
     if marked:
-        db.set_auto_feed_handled(handled)
-        logger.info("autofeed: force-feed covered window(s): %s", ", ".join(marked))
+        db.set_auto_feed_handled(handled, pet_id)
+        logger.info("autofeed: %s force-feed covered window(s): %s", pet_id, ", ".join(marked))
     return marked
 
 
 async def _check_once() -> None:
     async with _scheduler_lock:
-        await _check_once_locked()
+        for pet_id in ("roll_roll", "peanut"):
+            await _check_once_locked(pet_id)
 
 
-async def _check_once_locked() -> None:
-    windows = db.get_auto_feed_windows()
+async def _check_once_locked(pet_id: str = "roll_roll") -> None:
+    windows = db.get_auto_feed_windows(pet_id)
     if not windows:
         return
-    if db.get_fasting()["active"]:
+    if db.get_fasting(pet_id)["active"]:
         # admin-initiated fast pauses the auto-feed safety net too — it'd
         # otherwise dispense regardless, defeating the point of fasting mode.
         # Windows are deliberately left unhandled (not marked done) so that
@@ -139,7 +141,7 @@ async def _check_once_locked() -> None:
 
     n = now()
     today = n.date().isoformat()
-    handled = db.get_auto_feed_handled()
+    handled = db.get_auto_feed_handled(pet_id)
     changed = False
 
     for w in windows:
@@ -153,7 +155,7 @@ async def _check_once_locked() -> None:
         if n.time() < end_t:
             continue  # window hasn't closed yet today
 
-        reservation_id = wet_reservation.guard_auto_window(w, n)
+        reservation_id = wet_reservation.guard_auto_window(w, n, pet_id)
         if reservation_id is not None:
             handled[w] = today
             db.log_auto_feed_skip(today, w, reservation_id, n)
@@ -168,7 +170,7 @@ async def _check_once_locked() -> None:
             changed = True
             continue
 
-        last_fed = db.get_last_fed_at()
+        last_fed = db.get_last_fed_at(pet_id)
         cooldown = current_cooldown_minutes()
         if last_fed and end_dt - last_fed < timedelta(minutes=cooldown):
             # a feed (any source, any window) already landed within the
@@ -191,29 +193,32 @@ async def _check_once_locked() -> None:
                 # result directly in its isolated DB so UI work remains useful
                 # without any possible path to the physical feeder.
                 fed_at = now()
-                db.record_feed(fed_at, "auto:preview", s.feed_amount, source="auto")
-                db.add_feed_event(fed_at, source="auto", note=w)
+                amount = s.peanut_feed_portions if pet_id == "peanut" else s.feed_amount
+                db.record_feed(fed_at, "auto:preview", amount, source="auto", pet_id=pet_id)
+                db.add_feed_event(fed_at, source="auto", note=w, pet_id=pet_id)
             else:
                 # marker before dispensing so the recorder's poller (which creates
                 # the feed_event when times_dispensed bumps) can tag it as auto
-                db.set_auto_feed_pending(w, n)
-                await ha.dispense(s.feed_amount)
-                db.record_feed(now(), "auto:system", s.feed_amount, source="auto")
+                amount = s.peanut_feed_portions if pet_id == "peanut" else s.feed_amount
+                db.set_auto_feed_pending(w, n, pet_id)
+                await ha.dispense(amount, pet_id)
+                db.record_feed(now(), "auto:system", amount, source="auto", pet_id=pet_id)
             handled[w] = today
             changed = True
             logger.info(
-                "autofeed: %s for window %s (no feed in window)",
+                "autofeed: %s for %s window %s (no feed in window)",
                 "simulated preview feed" if s.preview_mode else "dispensed",
+                pet_id,
                 w,
             )
         except ha.HAError as exc:
             # clear the stale marker and leave the window unhandled so it retries
             # on the next tick while still within grace
-            db.pop_auto_feed_pending(n, 0)
-            logger.warning("autofeed: HA dispense failed for window %s: %s", w, exc)
+            db.pop_auto_feed_pending(n, 0, pet_id)
+            logger.warning("autofeed: HA dispense failed for %s window %s: %s", pet_id, w, exc)
 
     if changed:
-        db.set_auto_feed_handled(handled)
+        db.set_auto_feed_handled(handled, pet_id)
 
 
 async def _loop() -> None:

@@ -1,10 +1,12 @@
 import unittest
+import tempfile
 from datetime import datetime, time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
-from app import feedwatch
+from app import db, feedwatch
 
 
 HK = ZoneInfo("Asia/Hong_Kong")
@@ -78,10 +80,12 @@ class FeedInactivityWatchTests(unittest.IsolatedAsyncioTestCase):
         send.assert_awaited_once()
         message = send.await_args.args[0]
         self.assertIn("連續 5 小時冇餵食紀錄", message)
+        self.assertIn("🕐 時間：2026-10-30 11:00（香港時間）", message)
+        self.assertIn("📍 位置：樓下｜Roll Roll 餵食機", message)
         self.assertIn("2026-10-30 06:00", message)
         self.assertNotIn("IP", message)
         self.assertNotIn("🌐", message)
-        set_key.assert_called_once_with("event:41")
+        set_key.assert_called_once_with("event:41", "roll_roll")
 
     async def test_same_drought_is_not_sent_twice(self):
         last_feed = event(41, datetime(2026, 10, 30, 6, 0, tzinfo=HK))
@@ -127,7 +131,7 @@ class FeedInactivityWatchTests(unittest.IsolatedAsyncioTestCase):
             result = await feedwatch._check_once(checked_at)
 
         self.assertTrue(result)
-        set_key.assert_called_once_with("event:42")
+        set_key.assert_called_once_with("event:42", "roll_roll")
 
     async def test_failed_telegram_send_does_not_suppress_retry(self):
         last_feed = event(41, datetime(2026, 10, 30, 6, 0, tzinfo=HK))
@@ -172,7 +176,30 @@ class FeedInactivityWatchTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await feedwatch._check_once(due))
 
         send.assert_awaited_once()
-        set_key.assert_called_once_with("event:none")
+        set_key.assert_called_once_with("event:none", "roll_roll")
+
+    async def test_peanut_alert_uses_own_latest_event_and_dedupe_key(self):
+        due = datetime(2026, 10, 30, 12, 0, tzinfo=HK)
+        with tempfile.TemporaryDirectory() as folder:
+            db.init_db(str(Path(folder) / "test.db"))
+            try:
+                db.add_feed_event(datetime(2026, 10, 30, 11, 0, tzinfo=HK), pet_id="roll_roll")
+                db.add_feed_event(datetime(2026, 10, 30, 7, 0, tzinfo=HK), pet_id="peanut")
+                with (
+                    patch.object(feedwatch, "get_settings", return_value=SETTINGS),
+                    patch.object(feedwatch, "is_within_window", return_value=True),
+                    patch.object(feedwatch.notify, "send", new_callable=AsyncMock, return_value=True) as send,
+                ):
+                    self.assertFalse(await feedwatch._check_once(due, "roll_roll"))
+                    self.assertTrue(await feedwatch._check_once(due, "peanut"))
+                    self.assertFalse(await feedwatch._check_once(due, "peanut"))
+                self.assertEqual(send.await_count, 1)
+                self.assertIn("📍 位置：樓上｜花生機", send.await_args.args[0])
+                self.assertEqual(db.get_feed_inactivity_alert_key(), "")
+                self.assertTrue(db.get_feed_inactivity_alert_key("peanut").startswith("event:"))
+            finally:
+                db._conn.close()
+                db._conn = None
 
 
 if __name__ == "__main__":

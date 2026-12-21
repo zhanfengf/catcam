@@ -144,6 +144,8 @@ async def feed(request: Request):
     async with _feed_lock:
         last = db.get_last_fed_at()
         st = build_status(last)
+        if db.get_fasting()["active"]:
+            return JSONResponse(status_code=403, content={"ok": False, "reason": "fasting"})
         if not st["can_feed"]:
             code = 403 if st["reason"] in ("outside_hours", "wet_food_reserved") else 429
             if st["reason"] == "outside_hours":
@@ -194,7 +196,14 @@ async def peanut_status():
     body["ha_online"] = True if s.preview_mode else ha.is_online() and await ha.peanut_device_online()
     body["stream_online"] = True if s.preview_mode else buffer.stream_online("peanut")
     body["announcement"] = db.get_announcement()
-    if not body["ha_online"]:
+    body["auto_feed_windows"] = db.get_auto_feed_windows("peanut")
+    fasting = db.get_fasting("peanut")
+    body["fasting"] = fasting["active"]
+    body["fasting_reason"] = fasting["reason"]
+    if fasting["active"]:
+        body["can_feed"] = False
+        body["reason"] = "fasting"
+    elif not body["ha_online"]:
         body["can_feed"] = False
         body["reason"] = "ha_offline"
     elif not body["stream_online"]:
@@ -213,9 +222,11 @@ async def peanut_feed(request: Request):
         s = get_settings()
         st = build_status(db.get_last_fed_at("peanut"), "peanut")
         if not st["can_feed"]:
-            code = 403 if st["reason"] == "outside_hours" else 429
+            code = 403 if st["reason"] in ("outside_hours", "wet_food_reserved") else 429
             return JSONResponse(status_code=code, content={"ok": False, **st,
                 "message": "而家未到花生可以再食嘅時間"})
+        if db.get_fasting("peanut")["active"]:
+            return JSONResponse(status_code=403, content={"ok": False, "reason": "fasting"})
         if not s.preview_mode:
             if not ha.is_online() or not await ha.peanut_device_online():
                 return JSONResponse(status_code=503, content={"ok": False,
@@ -402,7 +413,10 @@ async def admin_set_cooldown(request: Request):
     async with _feed_lock:
         async with autofeed.scheduler_lock():
             db.set_cooldown_minutes(value)
-            reservation_cancelled = wet_reservation.cancel_if_cooldown_invalid(now(), value)
+            reservation_cancelled = any([
+                wet_reservation.cancel_if_cooldown_invalid(now(), value, pet)
+                for pet in ("roll_roll", "peanut")
+            ])
             new_status = build_status(db.get_last_fed_at())
 
     return {
@@ -742,3 +756,119 @@ async def recordings():
 @app.get("/health")
 async def health():
     return {"ok": True}
+
+
+@app.api_route("/pets/peanut/admin/{action:path}", methods=["GET", "POST"])
+async def peanut_admin_action(request: Request, action: str):
+    """Peanut has the same owner tools, with its own meal and schedule state."""
+    path = request.url.path
+    if not verify_admin_signature(request.method, path,
+                                  request.headers.get("x-admin-timestamp", ""),
+                                  request.headers.get("x-admin-signature", "")):
+        return JSONResponse(status_code=403, content={"ok": False, "reason": "unauthorized"})
+    read_actions = {"wet-food-reservation", "history"}
+    write_actions = {"feed", "feed-test", "wet-food", "wet-food-reservation",
+                     "wet-food-reservation/cancel", "fasting", "fasting/clear", "auto-feed"}
+    if (request.method == "GET" and action not in read_actions) or (
+        request.method == "POST" and action not in write_actions
+    ):
+        return JSONResponse(status_code=404, content={"ok": False, "reason": "not_found"})
+
+    pet = "peanut"
+    s = get_settings()
+    if request.method == "GET" and action == "wet-food-reservation":
+        return {"ok": True, "reservations": db.list_wet_reservations(now(), pet)}
+    if request.method == "GET" and action == "history":
+        today = day_start(now())
+        if s.preview_mode:
+            entries = [e["fed_at"] for e in db.get_feed_events(today, pet)]
+        else:
+            try:
+                entries = await ha.get_feed_history(
+                    hours=max(0.1, (now() - today).total_seconds() / 3600), pet_id=pet)
+            except ha.HAError as exc:
+                return JSONResponse(status_code=502, content={"ok": False, "reason": "ha_error", "detail": str(exc)})
+        return {"ok": True, "petkit_log": [e for e in entries if e[:10] == today.date().isoformat()]}
+
+    try:
+        body = await request.json() if action in ("wet-food-reservation",
+            "wet-food-reservation/cancel", "fasting", "auto-feed") else {}
+    except ValueError:
+        body = {}
+    if action == "auto-feed":
+        windows, invalid = autofeed.normalise_windows(body.get("windows"))
+        if invalid:
+            return JSONResponse(status_code=422, content={"ok": False, "reason": "invalid_auto_feed_window",
+                "message": "時段須同日完結，結束最遲 22:59", "invalid_windows": invalid})
+        async with autofeed.scheduler_lock():
+            deferred = autofeed.replace_windows(windows, now(), pet)
+        return {"ok": True, "auto_feed_windows": windows, "starts_tomorrow": deferred}
+    if action == "fasting":
+        reason = str(body.get("reason") or "").strip()[:200]
+        db.set_fasting(True, reason, pet)
+        return {"ok": True, "fasting": True, "fasting_reason": reason}
+    if action == "fasting/clear":
+        db.set_fasting(False, "", pet)
+        return {"ok": True, "fasting": False}
+    if action == "wet-food-reservation":
+        try:
+            async with _feed_lock:
+                async with autofeed.scheduler_lock():
+                    reservation = wet_reservation.save(str(body.get("date") or ""),
+                        str(body.get("start") or ""), str(body.get("end") or ""), now(), pet)
+        except (ValueError, TypeError) as exc:
+            return JSONResponse(status_code=422, content={"ok": False,
+                "reason": "invalid_wet_food_reservation", "message": str(exc)})
+        return {"ok": True, "reservation": reservation}
+    if action == "wet-food-reservation/cancel":
+        async with _feed_lock:
+            async with autofeed.scheduler_lock():
+                reservation = db.get_wet_reservation(str(body.get("date") or ""), pet)
+                cancelled = bool(reservation and db.transition_wet_reservation(
+                    reservation["id"], "cancelled", "admin_cancelled", now()))
+        return {"ok": True} if cancelled else JSONResponse(status_code=404,
+            content={"ok": False, "reason": "not_found"})
+
+    if action == "feed-test":
+        async with _feed_lock:
+            if not s.preview_mode:
+                db.set_admin_test_pending(now(), pet)
+                try:
+                    await ha.dispense(s.peanut_feed_portions, pet)
+                except ha.HAError as exc:
+                    db.clear_admin_test_pending(pet)
+                    return JSONResponse(status_code=502, content={"ok": False, "reason": "ha_error", "detail": str(exc)})
+            fed_at = now()
+            db.record_feed(fed_at, f"admin_test:{client_ip(request)}", s.peanut_feed_portions,
+                           source="admin_test", pet_id=pet)
+            cancelled = wet_reservation.complete_or_cancel_for_feed(fed_at, "admin_test", pet)
+            if s.preview_mode:
+                db.add_feed_event(fed_at, source="admin_test", note="preview", pet_id=pet)
+        return {"ok": True, "message": "花生模擬出糧完成", "reservation_cancelled": cancelled,
+                **build_status(db.get_last_fed_at(pet), pet)}
+
+    async with _feed_lock:
+        async with autofeed.scheduler_lock():
+            if action == "feed" and not s.preview_mode:
+                try:
+                    await ha.dispense(s.peanut_feed_portions, pet)
+                except ha.HAError as exc:
+                    return JSONResponse(status_code=502, content={"ok": False, "reason": "ha_error", "detail": str(exc)})
+            fed_at = now()
+            if action == "feed":
+                db.record_feed(fed_at, f"admin:{client_ip(request)}", s.peanut_feed_portions,
+                               source="admin", pet_id=pet)
+                if s.preview_mode:
+                    db.add_feed_event(fed_at, source="admin", note="preview", pet_id=pet)
+                else:
+                    db.set_admin_feed_pending(fed_at, pet)
+                source = "admin"
+            else:
+                db.record_feed(fed_at, f"admin_wet_food:{client_ip(request)}", None,
+                               source="admin_wet_food", pet_id=pet)
+                db.add_feed_event(fed_at, source="admin_wet_food", pet_id=pet)
+                source = "admin_wet_food"
+            autofeed.mark_windows_covered(fed_at, pet)
+            cancelled = wet_reservation.complete_or_cancel_for_feed(fed_at, source, pet)
+    return {"ok": True, "message": "記低咗花生今餐罐罐！" if action == "wet-food" else "強制餵咗花生！",
+            "reservation_cancelled": cancelled, **build_status(db.get_last_fed_at(pet), pet)}

@@ -84,7 +84,7 @@ def build_status(last_fed_at: datetime | None, pet_id: str = "roll_roll") -> dic
     # A one-off wet-food booking blocks public kibble during its preparation
     # and meal window. Import here to keep the time helpers independent.
     from . import wet_reservation
-    reservation = wet_reservation.active_at(n) if pet_id == "roll_roll" else None
+    reservation = wet_reservation.active_at(n, pet_id)
     wet_food_starts_at = None
     seconds_until_wet_food = None
     seconds_until_wet_food_end = None
