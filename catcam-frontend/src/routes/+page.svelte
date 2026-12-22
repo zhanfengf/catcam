@@ -1424,13 +1424,10 @@
         <button class:active={lang === 'en'} on:click={() => setLang('en')}>EN</button>
       </div>
       {#if selectedPet !== null}
-        <div class="camera-status">
-          <span class="live-badge" class:offline={!cameraConnected}>
-            <span class="live-dot"></span>
-            {cameraConnected ? t.live : t.liveOffline}
-          </span>
-          <span class="header-feed-count">{t.cameraFeedCount(activityCounts[selectedPet])}</span>
-        </div>
+        <span class="live-badge" class:offline={!cameraConnected}>
+          <span class="live-dot"></span>
+          {cameraConnected ? t.live : t.liveOffline}
+        </span>
       {/if}
     </div>
   </header>
@@ -1590,6 +1587,7 @@
           </svg>
         </button>
         <button class="stage-refresh" on:click={refreshCamera} aria-label={t.refreshLabel}>↻</button>
+        <span class="camera-feed-count stage-feed-count">{t.cameraFeedCount(activityCounts[selectedPet])}</span>
         <div class="stage-watermark" class:with-sidecam={selectedPet === 'peanut'}>cat.kelvinp.work</div>
         {#if status?.fasting}
           <img class="fasting-overlay" src="/fasting-overlay.jpg" alt={selectedPet === 'peanut' ? t.peanutFastingBtn : t.fastingBtn} />
@@ -2192,8 +2190,7 @@
     white-space: nowrap;
     pointer-events: none;
   }
-  .camera-status { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
-  .header-feed-count { color: var(--text-dim); font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .stage-feed-count { top: 58px; right: 10px; }
   .music-control.header-music-control { position: static; width: 32px; height: 32px; flex-shrink: 0; }
   .pet-switch {
     display: grid;
