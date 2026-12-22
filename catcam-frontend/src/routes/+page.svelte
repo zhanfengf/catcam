@@ -180,6 +180,8 @@
       recordingsColCamera: '鏡頭',
       recordingsPartialError: (name) => `${name}錄影暫時載入唔到`,
       activityTitle: '餵食動態',
+      overviewActivityTitle: '今日餵食動態（樓上＋樓下）',
+      activityPartialError: (name) => `暫時讀唔到${name}動態，以下係另一邊紀錄。`,
       activitySystem: '系統 / system',
       activityFedMsg: '🍚 啱啱餵咗 Roll Roll',
       activityWetFoodMsg: '🥫🐟 啱啱餵咗 Roll Roll 食罐罐',
@@ -347,6 +349,8 @@
       recordingsColCamera: 'Camera',
       recordingsPartialError: (name) => `Could not load ${name} clips`,
       activityTitle: 'Feeding Activity',
+      overviewActivityTitle: "Today's Feeding Activity (Upstairs + Downstairs)",
+      activityPartialError: (name) => `Couldn't load ${name} activity. Showing the other camera.`,
       activitySystem: 'system',
       activityFedMsg: '🍚 Just fed Roll Roll',
       activityWetFoodMsg: '🥫🐟 Just fed Roll Roll wet food',
@@ -495,6 +499,7 @@
   let activity = null;
   let activityLoading = false;
   let activityError = false;
+  let activityWarning = '';
   let activityTimer;
   let activityFeedEl;
   let lastActivityCount = 0;
@@ -608,6 +613,7 @@
         showToast('warn', data.message || t.cantFeedFallback);
       }
       await refresh();
+      await loadActivity();
     } catch (e) {
       showToast('err', t.connErr);
     } finally {
@@ -638,6 +644,9 @@
     selectedPet = pet;
     status = null;
     activity = null;
+    activityWarning = '';
+    activityError = false;
+    lastActivityCount = -1;
     recordings = null;
     autoFeedDraft = null;
     wetReservationDraft = null;
@@ -648,7 +657,7 @@
     await tick();
     initCamera();
     refresh();
-    if (pet !== null) loadActivity();
+    loadActivity();
     if (adminToken && pet !== null) {
       loadAdminEvents(true);
       loadHistory();
@@ -726,14 +735,28 @@
   async function loadActivity() {
     const pet = selectedPet;
     if (activity === null) activityLoading = true;
+    if (pet === null) {
+      const results = await Promise.allSettled([getActivity('roll_roll'), getActivity('peanut')]);
+      if (pet === selectedPet) {
+        const failed = results.map((result, index) => result.status === 'rejected' ? index : -1).filter((index) => index !== -1);
+        activity = results.flatMap((result) => result.status === 'fulfilled' ? (result.value.events || []) : []);
+        activityError = failed.length === 2;
+        activityWarning = failed.length === 1 ? t.activityPartialError(failed[0] === 0 ? t.cameraDownstairs : t.cameraUpstairs) : '';
+        activityLoading = false;
+      }
+      return;
+    }
     try {
       const data = await getActivity(pet);
-      if (pet === selectedPet) activity = data.events || [];
-      activityError = false;
+      if (pet === selectedPet) {
+        activity = data.events || [];
+        activityError = false;
+        activityWarning = '';
+      }
     } catch (e) {
-      activityError = true;
+      if (pet === selectedPet) activityError = true;
     }
-    activityLoading = false;
+    if (pet === selectedPet) activityLoading = false;
   }
 
   // two-phase: each event becomes a "fed" line at fed_at, plus — once its clip
@@ -745,6 +768,7 @@
       // "錄影整緊…" only while the clip hasn't landed — once it has, the
       // separate "clip ready" line carries the link and the fed line is plain
       const lines = [{
+        id: e.id,
         kind: 'fed',
         at: e.fed_at,
         pending: !e.clip && e.source !== 'admin_wet_food',
@@ -754,7 +778,7 @@
         eater_mode: e.eater_mode || 'source'
       }];
       if (e.clip) {
-        lines.push({ kind: 'clip', at: e.clip_ready_at || e.fed_at, clip: e.clip });
+        lines.push({ id: e.id, kind: 'clip', at: e.clip_ready_at || e.fed_at, clip: e.clip, pet_id: e.pet_id });
       }
       return lines;
     })
@@ -1286,7 +1310,7 @@
     if (adminToken && selectedPet !== null) loadHistory();
     if (adminToken && selectedPet !== null) loadWetReservations();
     refresh();
-    if (selectedPet !== null) loadActivity();
+    loadActivity();
     if (adminToken && selectedPet !== null) loadAdminEvents(true);
     pollTimer = setInterval(refresh, 15000);
     // a fresh clip only lands ~1 min after a feed (post-roll + ffmpeg), so a
@@ -1431,10 +1455,61 @@
         </div>
       </div>
     </section>
+    <aside class="activity overview-activity">
+      <div class="activity-head">
+        <div class="activity-title">{t.overviewActivityTitle}</div>
+      </div>
+      <div class="activity-feed" bind:this={activityFeedEl}>
+        {#if activityWarning}<p class="activity-state">{activityWarning}</p>{/if}
+        {#if activityLoading && !activity}
+          <p class="activity-state">{t.activityLoading}</p>
+        {:else if activityError}
+          <p class="activity-state">{t.activityError}</p>
+        {:else if activity && activity.length === 0}
+          <p class="activity-state">{t.activityEmpty}</p>
+        {:else}
+          {#each activityLines as line (line.kind + line.id)}
+            {#if line.kind === 'clip'}
+              <button class="activity-item" on:click={() => (playingClip = line.clip)}>
+                <div class="activity-item-head">
+                  <span class="activity-time">{formatRecordingTime(line.at)}</span>
+                  <span class="activity-camera">{line.pet_id === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs}</span>
+                  <span class="activity-who">{t.activitySystem}</span>
+                </div>
+                <div class="activity-item-body">
+                  {t.activityClipMsg}，<span class="activity-link">{t.activityWatch} ›</span>
+                </div>
+              </button>
+            {:else}
+              <div class="activity-item is-fed">
+                <div class="activity-item-head">
+                  <span class="activity-time">{formatRecordingTime(line.at)}</span>
+                  <span class="activity-camera">{line.pet_id === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs}</span>
+                  <span class="activity-who">{t.activitySystem}</span>
+                </div>
+                <div class="activity-item-body">
+                  {#if line.eater_mode !== 'source'}
+                    {line.source === 'auto' ? '🤖' : line.source === 'admin_wet_food' ? '🥫🐟' : '🍚'}
+                    {t.eaterCorrected(eaterNames(line.eater_mode, line.pet_id))}
+                  {:else if line.source === 'auto' && line.note}
+                    {line.pet_id === 'peanut' ? t.peanutActivityAutoMsg(line.note, status?.cooldown_minutes ?? 120) : t.activityAutoMsg(line.note, status?.cooldown_minutes ?? 120)}
+                  {:else if line.source === 'admin_wet_food'}
+                    {line.pet_id === 'peanut' ? t.peanutActivityWetFoodMsg : t.activityWetFoodMsg}
+                  {:else}
+                    {line.pet_id === 'peanut' ? t.peanutActivityFedMsg : t.activityFedMsg}
+                  {/if}
+                  {#if line.pending}<span class="activity-pending">{t.activityFedPending}</span>{/if}
+                </div>
+              </div>
+            {/if}
+          {/each}
+        {/if}
+      </div>
+    </aside>
     {#if adminToken}
       <div class="overview-admin-grid">
-        <OverviewAdminPanel pet="peanut" token={adminToken} status={overviewStatus.peanut} {t} revision={overviewAdminRevision} onRefresh={refresh} onToast={showToast} onLock={lockAdmin} />
-        <OverviewAdminPanel pet="roll_roll" token={adminToken} status={overviewStatus.roll_roll} {t} revision={overviewAdminRevision} onRefresh={refresh} onToast={showToast} onLock={lockAdmin} />
+        <OverviewAdminPanel pet="peanut" token={adminToken} status={overviewStatus.peanut} {t} revision={overviewAdminRevision} onRefresh={() => { refresh(); loadActivity(); }} onToast={showToast} onLock={lockAdmin} />
+        <OverviewAdminPanel pet="roll_roll" token={adminToken} status={overviewStatus.roll_roll} {t} revision={overviewAdminRevision} onRefresh={() => { refresh(); loadActivity(); }} onToast={showToast} onLock={lockAdmin} />
       </div>
       <section class="admin-panel overview-global-admin" aria-label={t.siteSettings}>
         <h2>{t.siteSettings}</h2>
@@ -1537,7 +1612,7 @@
         {:else if activity && activity.length === 0}
           <p class="activity-state">{t.activityEmpty}</p>
         {:else}
-          {#each activityLines as line (line.kind + line.at + (line.pet_id || ''))}
+          {#each activityLines as line (line.kind + line.id)}
             {#if line.kind === 'clip'}
               <button class="activity-item" on:click={() => (playingClip = line.clip)}>
                 <div class="activity-item-head">
@@ -2472,6 +2547,21 @@
     padding: 14px 16px;
     box-shadow: var(--shadow);
     min-height: 0;
+  }
+  .overview-activity {
+    width: 100%;
+    margin-top: 12px;
+  }
+  .overview-activity .activity-feed {
+    max-height: 340px;
+  }
+  .activity-camera {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--accent-tint-light);
+    color: var(--accent-strong);
+    font-size: 11px;
+    font-weight: 700;
   }
   .activity-head {
     display: flex;
