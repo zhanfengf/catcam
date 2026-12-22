@@ -4,6 +4,7 @@
   import { getStatus, feed, adminFeed, adminFeedTest, adminWetFood, adminGetWetReservation, adminSaveWetReservation, adminCancelWetReservation, adminSetAnnouncement, adminSetCooldown, adminSetAutoFeed, adminSetFasting, adminClearFasting, adminHistory, adminFeedEvents, adminSetFeedEventEaters, getRecordings, getActivity } from '$lib/api.js';
   import { VideoRTC } from '$lib/video-rtc.js';
   import OverviewAdminPanel from '$lib/OverviewAdminPanel.svelte';
+  import Snowfall from '$lib/Snowfall.svelte';
 
   const ADMIN_TOKEN_KEY = 'catcam_admin_token';
   const LANG_KEY = 'catcam_lang';
@@ -1320,6 +1321,7 @@
 </svelte:head>
 
 <main>
+  <Snowfall />
   <audio
     bind:this={musicEl}
     src="/music/city-winter-10-percent.mp3"
