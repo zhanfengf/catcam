@@ -86,6 +86,9 @@ Open Graph／Twitter 預覽圖為 `social-card-cats.jpg`（1200×630）；瀏覽
 
 ## 直播畫面
 
+「餵食錄影」視窗同時讀取樓上及樓下各自的 `/recordings` API，按錄影時間合併，
+並以「鏡頭」欄標示來源；其中一部暫時讀取失敗時仍顯示另一部的錄影。
+
 唔係靠 env 變數設定串流網址。流程係:go2rtc 用 WHEP 去 pull Home
 Assistant 嘅 PetKit camera（經一個內部 Caddy proxy 注入 HA Bearer
 token，因為 go2rtc 嘅 WHEP client 唔會自己帶 auth header），再用

@@ -168,13 +168,15 @@
       infoPhotosTitle: '📷 影過嘅相',
       infoHighlightTitle: '📺 今集精華',
       recordingsRowTitle: '餵食錄影',
-      recordingsRowSub: '睇返每次餵 Roll Roll 嘅 60 秒短片',
+      recordingsRowSub: '睇返樓上同樓下餵食嘅短片',
       recordingsTitle: '餵食錄影',
       recordingsSub: '最近 7 日嘅 60 秒短片',
       recordingsLoading: '載入緊…',
       recordingsEmpty: '暫時冇錄影',
       recordingsError: '攞唔到錄影',
       recordingsColTime: '時間',
+      recordingsColCamera: '鏡頭',
+      recordingsPartialError: (name) => `${name}錄影暫時載入唔到`,
       activityTitle: '餵食動態',
       activitySystem: '系統 / system',
       activityFedMsg: '🍚 啱啱餵咗 Roll Roll',
@@ -333,13 +335,15 @@
       infoPhotosTitle: '📷 Photos',
       infoHighlightTitle: "📺 This Episode",
       recordingsRowTitle: 'Feeding Clips',
-      recordingsRowSub: "Watch back each time Roll Roll's been fed — 60s clips",
+      recordingsRowSub: 'Watch feeding clips from both cameras',
       recordingsTitle: 'Feeding Clips',
       recordingsSub: '60-second clips from the last 7 days',
       recordingsLoading: 'Loading…',
       recordingsEmpty: 'No clips yet',
       recordingsError: "Couldn't load clips",
       recordingsColTime: 'Time',
+      recordingsColCamera: 'Camera',
+      recordingsPartialError: (name) => `Could not load ${name} clips`,
       activityTitle: 'Feeding Activity',
       activitySystem: 'system',
       activityFedMsg: '🍚 Just fed Roll Roll',
@@ -469,6 +473,7 @@
   let recordings = null;
   let recordingsLoading = false;
   let recordingsError = false;
+  let recordingsWarning = '';
   let playingClip = null;
 
   let activity = null;
@@ -679,14 +684,20 @@
   }
 
   async function loadRecordings() {
-    const pet = selectedPet;
     recordingsLoading = true;
     recordingsError = false;
-    try {
-      const data = await getRecordings(pet);
-      if (pet === selectedPet) recordings = data.recordings || [];
-    } catch (e) {
-      recordingsError = true;
+    recordingsWarning = '';
+    const pets = ['roll_roll', 'peanut'];
+    const results = await Promise.allSettled(pets.map((pet) => getRecordings(pet)));
+    recordings = results.flatMap((result, index) => result.status === 'fulfilled'
+      ? (result.value.recordings || []).map((recording) => ({ ...recording, pet_id: pets[index] }))
+      : []);
+    recordings.sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
+    const failed = results.flatMap((result, index) => result.status === 'rejected' ? [pets[index]] : []);
+    recordingsError = failed.length === pets.length;
+    if (failed.length && !recordingsError) {
+      const name = failed[0] === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs;
+      recordingsWarning = t.recordingsPartialError(name);
     }
     recordingsLoading = false;
   }
@@ -1932,15 +1943,18 @@
         <p class="history-state">{t.recordingsLoading}</p>
       {:else if recordingsError}
         <p class="history-state">{t.recordingsError}</p>
-      {:else if recordings && recordings.length === 0}
-        <p class="history-state">{t.recordingsEmpty}</p>
-      {:else if recordings}
+      {:else}
+        {#if recordingsWarning}<p class="history-state" role="status">{recordingsWarning}</p>{/if}
+        {#if recordings && recordings.length === 0}
+          <p class="history-state">{t.recordingsEmpty}</p>
+        {:else if recordings}
         <div class="recordings-table-wrap">
           <table class="recordings-table">
             <thead>
               <tr>
                 <th class="recordings-col-play"></th>
                 <th>{t.recordingsColTime}</th>
+                <th>{t.recordingsColCamera}</th>
               </tr>
             </thead>
             <tbody>
@@ -1950,11 +1964,13 @@
                 <tr on:click={() => (playingClip = r.filename)}>
                   <td class="recordings-col-play">▶</td>
                   <td>{formatRecordingTime(r.recorded_at)}</td>
+                  <td>{r.pet_id === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs}</td>
                 </tr>
               {/each}
             </tbody>
           </table>
         </div>
+        {/if}
       {/if}
     </div>
   </div>
