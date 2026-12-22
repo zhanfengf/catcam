@@ -18,6 +18,15 @@
   --err: #a83a2e;
   --err-tint: #fce3dc;
   --gradient-teal-orange: linear-gradient(90deg, #4193a6, #d46c33);
+  --page-glow: #c9f4ee;
+  --accent-tint: rgba(6, 201, 136, 0.1);
+  --accent-tint-light: rgba(6, 201, 136, 0.08);
+  --accent-glow: rgba(6, 201, 136, 0.55);
+  --focus-ring: rgba(6, 201, 136, 0.28);
+  --feed-ready-text: var(--mint);
+  --video-control-bg: rgba(0, 0, 0, 0.45);
+  --video-control-hover: rgba(0, 0, 0, 0.7);
+  --feed-unavailable-bg: linear-gradient(180deg, rgba(56, 212, 160, 0.5), rgba(6, 201, 136, 0.5));
   --radius: 20px;
   --shadow: 0 10px 40px rgba(0, 31, 31, 0.12);
   /* bold pointing-hand (Lucide `pointer`), thick navy stroke on a white
@@ -34,6 +43,31 @@
     "Microsoft JhengHei", sans-serif;
 }
 
+:root.christmas-theme {
+  --bg: #fffafa;
+  --bg-soft: #fff0f2;
+  --card: #fff9f9e8;
+  --card-solid: #ffffff;
+  --line: #e9b9b9;
+  --text: #6b2b25;
+  --text-dim: #80534d;
+  --accent: #db1a1a;
+  --accent-strong: #a61010;
+  --mint: #ffe3e3;
+  --pill-green: #921515;
+  --gradient-teal-orange: linear-gradient(105deg, #ef4747, #db1a1a 55%, #a61010);
+  --page-glow: #ffdddd;
+  --accent-tint: rgba(219, 26, 26, 0.1);
+  --accent-tint-light: rgba(219, 26, 26, 0.08);
+  --accent-glow: rgba(219, 26, 26, 0.45);
+  --focus-ring: rgba(219, 26, 26, 0.32);
+  --feed-ready-text: #ffffff;
+  --video-control-bg: rgba(139, 16, 16, 0.8);
+  --video-control-hover: rgba(185, 20, 20, 0.94);
+  --feed-unavailable-bg: linear-gradient(180deg, rgba(186, 40, 40, 0.66), rgba(120, 16, 16, 0.66));
+  --shadow: 0 10px 40px rgba(120, 18, 18, 0.12);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -43,7 +77,7 @@ body {
   margin: 0;
   padding: 0;
   background:
-    radial-gradient(1200px 600px at 50% -10%, #c9f4ee 0%, var(--bg) 55%) fixed;
+    radial-gradient(1200px 600px at 50% -10%, var(--page-glow) 0%, var(--bg) 55%) fixed;
   color: var(--text);
   min-height: 100%;
   /* solid black triangle arrow with a thin white outline — the outline is

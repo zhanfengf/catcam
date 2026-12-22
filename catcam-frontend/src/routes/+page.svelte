@@ -5,6 +5,7 @@
   import { VideoRTC } from '$lib/video-rtc.js';
   import OverviewAdminPanel from '$lib/OverviewAdminPanel.svelte';
   import Snowfall from '$lib/Snowfall.svelte';
+  import { isChristmasTheme } from '$lib/christmas-theme.js';
 
   const ADMIN_TOKEN_KEY = 'catcam_admin_token';
   const LANG_KEY = 'catcam_lang';
@@ -388,6 +389,20 @@
   let musicPlaying = false;
   let musicAutoStartPending = true;
   let musicWasPlayingWhenHidden = false;
+  let christmasTheme = isChristmasTheme();
+  let themeTimer;
+
+  function refreshChristmasTheme() {
+    const next = isChristmasTheme();
+    document.documentElement.classList.toggle('christmas-theme', next);
+    if (next === christmasTheme) return;
+    const resumeMusic = !!musicEl && !musicEl.paused && !document.hidden;
+    christmasTheme = next;
+    tick().then(() => {
+      musicEl?.load();
+      if (resumeMusic) playMusic();
+    });
+  }
 
   async function playMusic() {
     if (!musicEl) return;
@@ -1257,6 +1272,9 @@
   }
 
   onMount(() => {
+    refreshChristmasTheme();
+    themeTimer = setInterval(refreshChristmasTheme, 30000);
+    document.addEventListener('visibilitychange', refreshChristmasTheme);
     if (new URLSearchParams(window.location.search).get('pet') === 'peanut') {
       selectedPet = 'peanut';
     }
@@ -1299,6 +1317,9 @@
   });
 
   onDestroy(() => {
+    document.documentElement.classList.remove('christmas-theme');
+    document.removeEventListener('visibilitychange', refreshChristmasTheme);
+    clearInterval(themeTimer);
     document.removeEventListener('click', startMusicOnFirstInteraction, true);
     document.removeEventListener('visibilitychange', handleMusicVisibilityChange);
     musicEl?.pause();
@@ -1321,10 +1342,10 @@
 </svelte:head>
 
 <main>
-  <Snowfall />
+  {#if christmasTheme}<Snowfall />{/if}
   <audio
     bind:this={musicEl}
-    src="/music/city-winter-10-percent.mp3"
+    src={christmasTheme ? '/music/city-winter-10-percent.mp3' : '/music/warm-memory-10-percent.mp3'}
     loop
     preload="auto"
     on:play={() => (musicPlaying = true)}
@@ -2109,7 +2130,7 @@
     height: 44px;
     border: none;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.45);
+    background: var(--video-control-bg);
     color: #fff;
     cursor: var(--cursor-pointer);
     display: flex;
@@ -2119,7 +2140,7 @@
   .music-control svg { width: 22px; height: 22px; }
   .music-control:hover,
   .music-control:focus-visible {
-    background: rgba(0, 0, 0, 0.7);
+    background: var(--video-control-hover);
     outline: 2px solid #fff;
     outline-offset: 2px;
   }
@@ -2315,7 +2336,7 @@
     height: 44px;
     border-radius: 50%;
     border: none;
-    background: rgba(0, 0, 0, 0.45);
+    background: var(--video-control-bg);
     color: #fff;
     font-size: 22px;
     line-height: 1;
@@ -2349,7 +2370,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     color: rgba(255, 255, 255, 0.85);
-    background: linear-gradient(180deg, rgba(56, 212, 160, 0.5) 0%, rgba(6, 201, 136, 0.5) 100%);
+    background: var(--feed-unavailable-bg);
     backdrop-filter: blur(4px);
     border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 999px;
@@ -2357,7 +2378,7 @@
     transition: transform 0.08s ease, filter 0.15s ease;
   }
   .stage-feed-btn.ready, .overview-feed-btn.ready {
-    color: var(--mint);
+    color: var(--feed-ready-text);
     background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
     border: none;
     cursor: var(--cursor-pointer);
@@ -2494,7 +2515,7 @@
   }
   .activity-item:hover {
     border-color: var(--accent-strong);
-    background: rgba(6, 201, 136, 0.08);
+    background: var(--accent-tint-light);
   }
   .activity-item-head {
     display: flex;
@@ -2800,7 +2821,7 @@
     border-color: var(--accent-strong);
     /* Lattice `button-ghost` hover — emerald at 10% (primary-wash), same as
        the Instagram handle chip */
-    background: rgba(6, 201, 136, 0.1);
+    background: var(--accent-tint);
   }
   /* same button-ghost hover on the Roll Roll info card's ✕ (and the recordings
      card, which shares .info-modal chrome) */
@@ -2818,7 +2839,7 @@
   .info-modal .modal-close:hover {
     color: var(--accent-strong);
     border-color: var(--accent-strong);
-    background: rgba(6, 201, 136, 0.1);
+    background: var(--accent-tint);
   }
   .announcement-modal .announcement-text {
     font-size: 23px;
@@ -2872,7 +2893,7 @@
     text-align: center;
   }
   .cooldown-digit select:focus-visible {
-    outline: 3px solid rgba(6, 201, 136, 0.28);
+    outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
   }
   .cooldown-unit {
@@ -2971,7 +2992,7 @@
   .auto-feed-field input:focus-visible,
   .auto-feed-add:focus-visible,
   .auto-feed-remove:focus-visible {
-    outline: 3px solid rgba(6, 201, 136, 0.28);
+    outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
   }
   .auto-feed-add,
@@ -2987,7 +3008,7 @@
   .auto-feed-add:hover,
   .auto-feed-remove:hover {
     border-color: var(--accent-strong);
-    background: rgba(6, 201, 136, 0.1);
+    background: var(--accent-tint);
   }
   .auto-feed-add {
     width: 100%;
@@ -3139,7 +3160,7 @@
   .info-ig:hover {
     color: var(--accent-strong);
     border-color: var(--accent-strong);
-    background: rgba(6, 201, 136, 0.1);
+    background: var(--accent-tint);
   }
   .info-ig-icon {
     width: 20px;
@@ -3191,7 +3212,7 @@
   }
   .info-gallery img:hover {
     transform: scale(1.08);
-    box-shadow: 0 0 18px 4px rgba(6, 201, 136, 0.55);
+    box-shadow: 0 0 18px 4px var(--accent-glow);
     z-index: 1;
   }
   .lightbox {
@@ -3236,7 +3257,7 @@
   }
   .info-row:hover {
     border-color: var(--accent-strong);
-    background: rgba(6, 201, 136, 0.1);
+    background: var(--accent-tint);
   }
   .info-row-icon {
     font-size: 22px;
