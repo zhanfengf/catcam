@@ -6,8 +6,8 @@
     drift: ((index * 53) % 61) - 30,
     duration: 12 + ((index * 7) % 13),
     delay: -((index * 11) % 24),
-    size: 2 + ((index * 3) % 4),
-    opacity: 0.45 + ((index * 9) % 6) / 20
+    size: 11 + ((index * 3) % 8),
+    opacity: 0.5 + ((index * 9) % 6) / 20
   }));
 </script>
 
@@ -16,7 +16,7 @@
     <span
       class="snowflake"
       style={`--x:${flake.x}%;--drift:${flake.drift}px;--duration:${flake.duration}s;--delay:${flake.delay}s;--size:${flake.size}px;--opacity:${flake.opacity}`}
-    ></span>
+    >❄</span>
   {/each}
 </div>
 
@@ -33,11 +33,12 @@
     position: absolute;
     top: -10vh;
     left: var(--x);
-    width: var(--size);
-    height: var(--size);
-    border-radius: 50%;
-    background: rgba(245, 253, 255, var(--opacity));
-    box-shadow: 0 0 3px rgba(47, 109, 120, 0.35);
+    color: #e5faff;
+    font-family: Arial, sans-serif;
+    font-size: var(--size);
+    line-height: 1;
+    opacity: var(--opacity);
+    text-shadow: 0 0 3px rgba(34, 89, 98, 0.7);
     animation: fall var(--duration) linear infinite;
     animation-delay: var(--delay);
     will-change: transform;
