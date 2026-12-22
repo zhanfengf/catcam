@@ -1392,16 +1392,16 @@
     <div class="preview-banner" role="status">{t.previewBanner}</div>
   {/if}
   <header class:overview-header={selectedPet === null}>
-    <div class="brand">
-      <!-- svelte-ignore a11y-click-events-have-key-events -->
-      <!-- svelte-ignore a11y-no-static-element-interactions -->
-      <span class="logo" on:click={onLogoClick}>🐱</span>
-      <div class="brand-title">
-        <h1>{displayTitle}</h1>
-        <button class="info-btn" on:click={openInfoModal} aria-label={t.infoLabel}>ⓘ</button>
+    <div class="header-top">
+      <div class="brand">
+        <!-- svelte-ignore a11y-click-events-have-key-events -->
+        <!-- svelte-ignore a11y-no-static-element-interactions -->
+        <span class="logo" on:click={onLogoClick}>🐱</span>
+        <div class="brand-title">
+          <h1>{displayTitle}</h1>
+          <button class="info-btn" on:click={openInfoModal} aria-label={t.infoLabel}>ⓘ</button>
+        </div>
       </div>
-    </div>
-    <div class="header-right">
       {#if selectedPet === null}
         <button class="music-control header-music-control" type="button" on:click={toggleMusic} aria-label={musicPlaying ? t.musicPause : t.musicPlay} title={musicPlaying ? t.musicPause : t.musicPlay} aria-pressed={musicPlaying}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1410,6 +1410,8 @@
           </svg>
         </button>
       {/if}
+    </div>
+    <div class="header-right">
       {#if status?.announcement}
         <button class="announcement-btn" on:click={openAnnouncement} aria-label={t.announcementBtnLabel}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2302,9 +2304,26 @@
     justify-content: space-between;
     gap: 12px;
   }
+  .header-top {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
   @media (max-width: 600px) {
-    header.overview-header { display: grid; grid-template-columns: minmax(0, 1fr); }
-    header.overview-header .header-right { justify-content: flex-end; }
+    header.overview-header { gap: 6px; }
+    header.overview-header .header-top,
+    header.overview-header .brand,
+    header.overview-header .brand-title,
+    header.overview-header .header-right { gap: 4px; }
+    header.overview-header .brand,
+    header.overview-header .brand-title { min-width: 0; }
+    header.overview-header h1 { font-size: clamp(12px, 3.8vw, 16px); }
+    header.overview-header .header-music-control,
+    header.overview-header .announcement-btn { width: 28px; height: 28px; }
+    header.overview-header .lang-toggle button { padding: 5px 6px; font-size: 11px; }
   }
   .brand {
     display: flex;
