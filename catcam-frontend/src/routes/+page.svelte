@@ -61,6 +61,7 @@
       feedBtnFeeding: '餵緊…',
       feedBtnReady: '🍚 餵貓',
       fedToday: '訪客餵食咗',
+      cameraFeedCount: (count) => `今日餵食 ${count ?? '—'} 次`,
       times: '次',
       hintLine1: (min, g) => `每 ${min} 分鐘可以餵一次（${g}g），`,
       hintLine2: (close) => `夜晚 ${close} 之後 Roll Roll 要瞓覺喇 🌙`,
@@ -230,6 +231,7 @@
       feedBtnFeeding: 'Feeding…',
       feedBtnReady: '🍚 Feed Cat',
       fedToday: 'Fed by visitors',
+      cameraFeedCount: (count) => `Feeds today: ${count ?? '—'}`,
       times: 'times',
       hintLine1: (min, g) => `Feed once every ${min} min (${g}g),`,
       hintLine2: (close) => `Roll Roll sleeps after ${close} 🌙`,
@@ -500,6 +502,7 @@
   let activityLoading = false;
   let activityError = false;
   let activityWarning = '';
+  let activityCounts = { roll_roll: null, peanut: null };
   let activityTimer;
   let activityFeedEl;
   let lastActivityCount = 0;
@@ -644,6 +647,7 @@
     selectedPet = pet;
     status = null;
     activity = null;
+    activityCounts = { roll_roll: null, peanut: null };
     activityWarning = '';
     activityError = false;
     lastActivityCount = -1;
@@ -740,6 +744,10 @@
       if (pet === selectedPet) {
         const failed = results.map((result, index) => result.status === 'rejected' ? index : -1).filter((index) => index !== -1);
         activity = results.flatMap((result) => result.status === 'fulfilled' ? (result.value.events || []) : []);
+        activityCounts = {
+          roll_roll: results[0].status === 'fulfilled' ? (results[0].value.events || []).length : null,
+          peanut: results[1].status === 'fulfilled' ? (results[1].value.events || []).length : null
+        };
         activityError = failed.length === 2;
         activityWarning = failed.length === 1 ? t.activityPartialError(failed[0] === 0 ? t.cameraDownstairs : t.cameraUpstairs) : '';
         activityLoading = false;
@@ -750,11 +758,15 @@
       const data = await getActivity(pet);
       if (pet === selectedPet) {
         activity = data.events || [];
+        activityCounts = { ...activityCounts, [pet]: activity.length };
         activityError = false;
         activityWarning = '';
       }
     } catch (e) {
-      if (pet === selectedPet) activityError = true;
+      if (pet === selectedPet) {
+        activityError = true;
+        activityCounts = { ...activityCounts, [pet]: null };
+      }
     }
     if (pet === selectedPet) activityLoading = false;
   }
@@ -1412,10 +1424,13 @@
         <button class:active={lang === 'en'} on:click={() => setLang('en')}>EN</button>
       </div>
       {#if selectedPet !== null}
-        <span class="live-badge" class:offline={!cameraConnected}>
-          <span class="live-dot"></span>
-          {cameraConnected ? t.live : t.liveOffline}
-        </span>
+        <div class="camera-status">
+          <span class="live-badge" class:offline={!cameraConnected}>
+            <span class="live-dot"></span>
+            {cameraConnected ? t.live : t.liveOffline}
+          </span>
+          <span class="header-feed-count">{t.cameraFeedCount(activityCounts[selectedPet])}</span>
+        </div>
       {/if}
     </div>
   </header>
@@ -1430,6 +1445,7 @@
               <img class="fasting-overlay overview-fasting-overlay" src="/fasting-overlay.jpg" alt={t.peanutFastingBtn} />
             {/if}
             <span class="overview-name" id="overview-upstairs-name">{t.cameraUpstairs}</span>
+            <span class="camera-feed-count">{t.cameraFeedCount(activityCounts.peanut)}</span>
             <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
             <span class="sidecam-pip" aria-label={sideCameraConnected ? t.sideCamera : t.sideCameraOffline}>
               <video-rtc class="sidecam-video" bind:this={overviewSideRtcEl}></video-rtc>
@@ -1447,6 +1463,7 @@
               <img class="fasting-overlay overview-fasting-overlay" src="/fasting-overlay.jpg" alt={t.fastingBtn} />
             {/if}
             <span class="overview-name" id="overview-downstairs-name">{t.cameraDownstairs}</span>
+            <span class="camera-feed-count">{t.cameraFeedCount(activityCounts.roll_roll)}</span>
             <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
           </button>
           <button class="overview-feed-btn" type="button" aria-describedby="overview-downstairs-name" class:ready={overviewStatus.roll_roll?.can_feed} disabled={feeding || !overviewStatus.roll_roll?.can_feed} on:click={() => onOverviewFeed('roll_roll')}>
@@ -2161,6 +2178,22 @@
   .overview-name { left: 12px; top: 12px; font-size: 18px; }
   .overview-live { right: 12px; top: 12px; font-size: 12px; color: #9bf2d2; }
   .overview-live.offline { color: #ddd; }
+  .camera-feed-count {
+    position: absolute;
+    top: 46px;
+    right: 12px;
+    z-index: 6;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.7);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .camera-status { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+  .header-feed-count { color: var(--text-dim); font-size: 12px; font-weight: 700; white-space: nowrap; }
   .music-control.header-music-control { position: static; width: 32px; height: 32px; flex-shrink: 0; }
   .pet-switch {
     display: grid;
