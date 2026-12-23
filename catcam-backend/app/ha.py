@@ -122,11 +122,13 @@ async def dispense(amount: int, pet_id: str = "roll_roll") -> None:
 _CAMERA_ENTITY = "camera.zhi_ma_guan_jia"
 
 
-async def reload_petkit() -> None:
+async def reload_petkit(pet_id: str = "roll_roll") -> None:
     """Reload the PetKit integration's config entry, forcing HA to rebuild its
     session with the PetKit cloud. This is what actually clears a WHEP stall —
     restarting go2rtc alone usually isn't enough (see the my-homelab skill)."""
     s = get_settings()
+    camera_entity = (_CAMERA_ENTITY if pet_id == "roll_roll"
+                     else s.peanut_camera_entity)
     if not s.ha_token:
         raise HAError("HA_TOKEN is not configured")
     url = f"{s.ha_url.rstrip('/')}/api/services/homeassistant/reload_config_entry"
@@ -137,7 +139,7 @@ async def reload_petkit() -> None:
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(url, headers=headers,
-                                     json={"entity_id": _CAMERA_ENTITY})
+                                     json={"entity_id": camera_entity})
     except httpx.RequestError as exc:
         raise HAError(f"Cannot reach Home Assistant: {exc}") from exc
     if resp.status_code >= 400:

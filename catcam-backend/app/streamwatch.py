@@ -22,6 +22,9 @@ class WatchState:
 _states = {pet_id: WatchState() for pet_id in ("roll_roll", "peanut")}
 _task: asyncio.Task | None = None
 _bg: set[asyncio.Task] = set()
+_reload_lock = asyncio.Lock()
+_last_petkit_reload: float | None = None
+_SHARED_RELOAD_SECONDS = 60
 
 
 def is_online(pet_id: str = "roll_roll") -> bool:
@@ -41,33 +44,40 @@ def _spawn_background(coro) -> None:
     t.add_done_callback(_bg.discard)
 
 
-def _restart_go2rtc() -> bool:
-    """Request a go2rtc restart without any root privilege: touch a trigger
-    file the catcam user owns. A root-run systemd path unit
-    (go2rtc-restart.path → go2rtc-restart.service, in deploy/) watches it and
-    runs `systemctl restart go2rtc` on modification. This CT has no sudo, and
-    this keeps catcam's extra capability to exactly one action."""
+def _restart_go2rtc(pet_id: str) -> bool:
+    """Ask the matching root-run path unit to restart one camera's go2rtc."""
     from pathlib import Path
+    s = get_settings()
+    trigger = (s.go2rtc_restart_trigger if pet_id == "roll_roll"
+               else s.go2rtc_peanut_restart_trigger)
     try:
-        Path(get_settings().go2rtc_restart_trigger).touch()
+        Path(trigger).touch()
         return True
     except OSError as exc:
-        log.warning("could not touch go2rtc restart trigger: %s", exc)
+        log.warning("could not touch %s go2rtc restart trigger: %s", pet_id, exc)
         return False
 
 
-async def _recover() -> None:
-    """Same sequence as scripts/fix-catcam-stream.sh, run in-process: reload the
-    PetKit integration (the real fix), then restart go2rtc so it re-pulls a
-    fresh WHEP session."""
-    log.info("stream down — auto-recovery: reload PetKit integration")
-    try:
-        await ha.reload_petkit()
-    except ha.HAError as exc:
-        log.warning("PetKit reload failed: %s", exc)
+async def _recover(pet_id: str) -> None:
+    """Refresh the shared HA session, then restart only this camera's bridge."""
+    global _last_petkit_reload
+    async with _reload_lock:
+        elapsed_at = time.monotonic()
+        if (_last_petkit_reload is None or
+                elapsed_at - _last_petkit_reload >= _SHARED_RELOAD_SECONDS):
+            log.info("%s stream down — auto-recovery: reload PetKit integration", pet_id)
+            try:
+                await ha.reload_petkit(pet_id)
+            except ha.HAError as exc:
+                log.warning("PetKit reload failed for %s: %s", pet_id, exc)
+            else:
+                _last_petkit_reload = time.monotonic()
     await asyncio.sleep(25)
-    ok = _restart_go2rtc()
-    log.info("auto-recovery go2rtc restart requested ok=%s", ok)
+    if buffer.stream_online(pet_id):
+        log.info("%s stream recovered after PetKit reload; bridge restart skipped", pet_id)
+        return
+    ok = _restart_go2rtc(pet_id)
+    log.info("%s auto-recovery go2rtc restart requested ok=%s", pet_id, ok)
 
 
 async def _check_one(pet_id: str) -> None:
@@ -93,19 +103,18 @@ async def _check_one(pet_id: str) -> None:
     if down_for >= s.stream_recover_after_seconds and not state.notified_down:
         state.notified_down = True
         details = [f"⏱️ 已中斷：約 {int(down_for)} 秒"]
-        if pet_id == "roll_roll" and s.stream_auto_recover:
-            details.append("🛠️ 將嘗試重新載入 PetKit 並重啟樓下串流。")
+        if s.stream_auto_recover:
+            location = "樓下" if pet_id == "roll_roll" else "樓上"
+            details.append(f"🛠️ 將嘗試重新載入 PetKit 並重啟{location}串流。")
         _push(notify.format_owner_message(
             "🔴 直播中斷", hong_kong_now(), pet_id, details,
         ))
-    # Only the established downstairs repair path is enabled. Upstairs has
-    # its own go2rtc service and must not touch the downstairs restart trigger.
-    if (pet_id == "roll_roll" and s.stream_auto_recover
+    if (s.stream_auto_recover
             and down_for >= s.stream_recover_after_seconds
             and (state.last_recover is None or
                  elapsed_at - state.last_recover >= s.stream_recover_cooldown_seconds)):
         state.last_recover = elapsed_at
-        _spawn_background(_recover())
+        _spawn_background(_recover(pet_id))
 
 
 async def _loop() -> None:

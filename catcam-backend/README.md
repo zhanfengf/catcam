@@ -305,18 +305,20 @@ ffmpeg 會持續寫出包含數據的約 5 秒片段；`stream_online()` 只需�
 `reason` 會在 `ha_offline` 檢查後覆寫為 `false`／`"stream_offline"`，停用公開
 餵食按鈕；看不到貓咪時便不開放餵食。
 
-背景 loop 每 15 秒亦會執行**自動修復**。中斷持續超過
+背景 loop 每 15 秒亦會執行**自動修復**。任一鏡頭中斷持續超過
 `stream_recover_after_seconds`（預設 75 秒）後，它會執行與 `my-homelab` skill
 內 `scripts/fix-catcam-stream.sh` 相同的流程：重新載入 PetKit integration
-（`ha.reload_petkit()`）、等待，再重啟 go2rtc。之後會等待
+（`ha.reload_petkit(pet_id)`，按故障鏡頭選取 HA 相機 entity）、等待 25 秒；若串流仍未恢復，才重啟該鏡頭的 go2rtc。兩部鏡頭同時斷流時，
+60 秒內共用一次 PetKit 整合重新載入，避免重複呼叫；各自重啟自己的串流服務。之後會等待
 `stream_recover_cooldown_seconds`（預設 300 秒）才可再次嘗試，避免真正雲端
 故障時不斷轟炸。設定 `stream_auto_recover=false` 可只保留偵測，不自動修復。
 
 **毋須 sudo 重啟 go2rtc：** CT 沒有 `sudo`。後端以非特權 `catcam` user 運行，
-只會 `touch` 一個自己擁有的 trigger file；由 root 運行的 systemd **path unit**
-（`deploy/go2rtc-restart.path` → `deploy/go2rtc-restart.service`）監察該檔案並執行
-`systemctl restart go2rtc`。因此 `catcam` 只獲得「重啟 go2rtc」一項能力，沒有
-一般 root 權限。安裝步驟寫在 `go2rtc-restart.path` 檔頭。
+只會 `touch` 對應鏡頭、自己擁有的 trigger file；由 root 運行的 systemd **path unit**
+監察檔案並執行 `systemctl restart go2rtc`（樓下）或
+`systemctl restart go2rtc-peanut`（樓上）。兩組 unit 分別見
+`deploy/go2rtc-restart.{path,service}` 及 `deploy/go2rtc-peanut-restart.{path,service}`。
+因此 `catcam` 只獲得重啟這兩個指定串流服務的能力，沒有一般 root 權限。
 
 ### 中斷提示（Telegram）
 
@@ -337,7 +339,7 @@ ffmpeg 會持續寫出包含數據的約 5 秒片段；`stream_online()` 只需�
 📌 直播畫面已恢復。
 ```
 
-樓下保留原有自動修復流程；樓上目前只偵測及通知，不會重啟樓下 go2rtc。
+樓上及樓下均會自動修復；樓上只重啟 `go2rtc-peanut`，不會重啟樓下的 `go2rtc`。
 通知採用
 fire-and-forget，Telegram 不會阻塞監察 loop；未設定憑證時則完全 no-op，
 看門狗仍會靜默偵測，樓下亦會按設定自動修復。

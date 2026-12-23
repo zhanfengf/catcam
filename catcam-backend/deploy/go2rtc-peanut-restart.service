@@ -1,0 +1,6 @@
+[Unit]
+Description=Restart Peanut go2rtc (CatCam stream auto-recovery)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart go2rtc-peanut

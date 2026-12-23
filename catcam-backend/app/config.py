@@ -77,6 +77,7 @@ class Settings(BaseSettings):
     # touched by the backend to ask a root systemd path unit to restart go2rtc
     # (this CT has no sudo); see deploy/go2rtc-restart.{path,service}
     go2rtc_restart_trigger: str = "./go2rtc-restart.trigger"
+    go2rtc_peanut_restart_trigger: str = "./go2rtc-peanut-restart.trigger"
 
     # optional Telegram push for stream outage/recovery alerts; both empty =
     # notifications off (the watchdog still detects + auto-recovers silently)

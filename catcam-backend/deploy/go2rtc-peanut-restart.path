@@ -1,0 +1,13 @@
+# Install on CT 114 with go2rtc-peanut-restart.service:
+#   cp go2rtc-peanut-restart.{path,service} /etc/systemd/system/
+#   install -o catcam -g catcam -m 644 /dev/null /opt/catcam-backend/go2rtc-peanut-restart.trigger
+#   systemctl daemon-reload && systemctl enable --now go2rtc-peanut-restart.path
+[Unit]
+Description=Watch CatCam trigger file to restart Peanut go2rtc
+
+[Path]
+PathModified=/opt/catcam-backend/go2rtc-peanut-restart.trigger
+Unit=go2rtc-peanut-restart.service
+
+[Install]
+WantedBy=multi-user.target
