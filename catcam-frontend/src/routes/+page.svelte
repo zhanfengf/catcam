@@ -1557,7 +1557,7 @@
       </div>
       <section class="admin-panel overview-global-admin" aria-label={t.siteSettings}>
         <h2>{t.siteSettings}</h2>
-        <div class="stat online-stat" role="status" aria-live="polite">
+        <div class:unavailable={onlineCount === null} class="stat online-stat" role="status" aria-live="polite">
           <span class:unavailable={onlineCount === null} class="online-dot" aria-hidden="true"></span>
           <span>{t.onlineVisitors} {onlineCount === null ? '—' : onlineCount} {t.onlineUnit}</span>
         </div>
@@ -1703,7 +1703,7 @@
   {#if adminToken && selectedPet !== null}
     <section class="admin-panel">
       <h2>{selectedPet === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs} · Admin</h2>
-      <div class="stat online-stat" role="status" aria-live="polite">
+      <div class:unavailable={onlineCount === null} class="stat online-stat" role="status" aria-live="polite">
         <span class:unavailable={onlineCount === null} class="online-dot" aria-hidden="true"></span>
         <span>{t.onlineVisitors} {onlineCount === null ? '—' : onlineCount} {t.onlineUnit}</span>
       </div>
@@ -2805,6 +2805,10 @@
     gap: 8px;
     font-size: 15px;
     font-weight: 600;
+    color: #087f47;
+  }
+  .online-stat.unavailable {
+    color: var(--text-dim);
   }
   .online-dot {
     width: 10px;
