@@ -1703,16 +1703,18 @@
   {#if adminToken && selectedPet !== null}
     <section class="admin-panel">
       <h2>{selectedPet === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs} · Admin</h2>
-      <div class:unavailable={onlineCount === null} class="stat online-stat" role="status" aria-live="polite">
-        <span class:unavailable={onlineCount === null} class="online-dot" aria-hidden="true"></span>
-        <span>{t.onlineVisitors} {onlineCount === null ? '—' : onlineCount} {t.onlineUnit}</span>
-      </div>
-      {#if status}
-        <div class="stat">
-          <span class="k">{t.fedToday}</span>
-          <span class="v">{status.fed_today ?? 0} {t.times}</span>
+      <div class="admin-stats">
+        <div class:unavailable={onlineCount === null} class="stat online-stat" role="status" aria-live="polite">
+          <span class:unavailable={onlineCount === null} class="online-dot" aria-hidden="true"></span>
+          <span>{t.onlineVisitors} {onlineCount === null ? '—' : onlineCount} {t.onlineUnit}</span>
         </div>
-      {/if}
+        {#if status}
+          <div class="stat">
+            <span class="k">{t.fedToday}</span>
+            <span class="v">{status.fed_today ?? 0} {t.times}</span>
+          </div>
+        {/if}
+      </div>
       <button class="admin-btn" disabled={adminFeeding} on:click={onAdminFeed}>
         {adminFeeding ? t.adminFeedFeeding : t.adminFeedReady}
       </button>
@@ -2797,6 +2799,18 @@
   .stat .v {
     font-size: 15px;
     font-weight: 600;
+  }
+  .admin-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+    max-width: 660px;
+  }
+  .admin-stats .stat {
+    min-width: 0;
+    margin-bottom: 0;
+    padding: 12px 8px;
   }
   .online-stat {
     display: flex;
