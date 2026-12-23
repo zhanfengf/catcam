@@ -349,9 +349,14 @@ ffmpeg 會持續寫出包含數據的約 5 秒片段；`stream_online()` 只需�
 ```
 
 樓上及樓下均會自動修復；樓上只重啟 `go2rtc-peanut`，不會重啟樓下的 `go2rtc`。
-通知採用
-fire-and-forget，Telegram 不會阻塞監察 loop；未設定憑證時則完全 no-op，
+通知採用背景任務，Telegram 不會阻塞監察 loop。發送失敗時會在 3 秒和
+10 秒後重試，最多共 3 次；日誌會記下失敗類型和最終未送達狀態。
+未設定憑證時則完全 no-op，
 看門狗仍會靜默偵測，樓下亦會按設定自動修復。
+
+2026-12-23 樓上直播於 17:59 中斷、17:59:46 重啟串流後恢復；18:00:08
+恢復通知的 Telegram 請求失敗，舊版只嘗試一次，導致漏訊。現在串流通知會
+短暫重試，並記錄錯誤類型；當次通知沒有事後補發。
 
 Backend 啟動時會安裝敏感 URL logging filter。即使 `httpx` 或通知模組記錄完整
 Telegram API request URL，當中的 bot token 亦會先被改寫成 `[REDACTED]` 才輸出到

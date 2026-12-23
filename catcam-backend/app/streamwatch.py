@@ -34,7 +34,21 @@ def is_online(pet_id: str = "roll_roll") -> bool:
 def _push(text: str) -> None:
     """Fire-and-forget a Telegram alert without blocking the watch loop (and
     without the task getting garbage-collected mid-flight)."""
-    _spawn_background(notify.send(text))
+    _spawn_background(_send_with_retry(text))
+
+
+async def _send_with_retry(text: str) -> bool:
+    """Retry transient Telegram failures without delaying stream checks."""
+    s = get_settings()
+    if not s.telegram_bot_token or not s.telegram_chat_id:
+        return False
+    for attempt in range(3):
+        if await notify.send(text):
+            return True
+        if attempt < 2:
+            await asyncio.sleep((3, 10)[attempt])
+    log.warning("stream alert not delivered after 3 Telegram attempts")
+    return False
 
 
 def _spawn_background(coro) -> None:

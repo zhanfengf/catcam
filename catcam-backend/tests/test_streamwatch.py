@@ -26,6 +26,18 @@ class StreamWatchTests(unittest.IsolatedAsyncioTestCase):
         streamwatch._states = self.old_states
         streamwatch._last_petkit_reload = self.old_last_reload
 
+    async def test_stream_alert_retries_after_telegram_failure(self):
+        settings = SimpleNamespace(telegram_bot_token="test-token", telegram_chat_id="123")
+        with (
+            patch.object(streamwatch, "get_settings", return_value=settings),
+            patch.object(streamwatch.notify, "send", new_callable=AsyncMock,
+                         side_effect=[False, False, True]) as send,
+            patch.object(streamwatch.asyncio, "sleep", new_callable=AsyncMock) as sleep,
+        ):
+            self.assertTrue(await streamwatch._send_with_retry("🟢 直播恢復"))
+            self.assertEqual(send.await_count, 3)
+            self.assertEqual([call.args[0] for call in sleep.await_args_list], [3, 10])
+
     async def test_upstairs_alerts_once_then_recovers_with_own_bridge(self):
         sent = []
         current = {"peanut": False, "roll_roll": True}

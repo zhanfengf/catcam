@@ -51,5 +51,5 @@ async def send(text: str) -> bool:
             return False
         return True
     except httpx.RequestError as exc:
-        log.warning("telegram notify failed: %s", exc)
+        log.warning("telegram notify failed (%s): %s", type(exc).__name__, exc)
         return False
