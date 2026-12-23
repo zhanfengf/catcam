@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import autofeed, buffer, db, feedwatch, ha, highlights, recorder, streamwatch, wet_reservation
+from . import autofeed, buffer, db, feedwatch, ha, highlights, presence, recorder, streamwatch, wet_reservation
 from .config import get_settings
 from .logging_utils import install_sensitive_log_filter
 from .ratelimit import check_ip
@@ -94,8 +94,20 @@ def verify_admin_signature(method: str, path: str, timestamp: str, signature: st
     return hmac.compare_digest(expected, signature)
 
 
+@app.get("/admin/online")
+async def admin_online(request: Request):
+    if not verify_admin_signature(
+        "GET", "/admin/online",
+        request.headers.get("x-admin-timestamp", ""),
+        request.headers.get("x-admin-signature", ""),
+    ):
+        return JSONResponse(status_code=403, content={"ok": False, "reason": "unauthorized"})
+    return {"ok": True, "count": presence.count(), "window_seconds": presence.WINDOW_SECONDS}
+
+
 @app.get("/status")
-async def status():
+async def status(request: Request):
+    presence.touch(request.headers.get("x-catcam-presence", ""))
     s = get_settings()
     last = db.get_last_fed_at()
     body = build_status(last)
@@ -188,7 +200,8 @@ async def feed(request: Request):
 
 
 @app.get("/pets/peanut/status")
-async def peanut_status():
+async def peanut_status(request: Request):
+    presence.touch(request.headers.get("x-catcam-presence", ""))
     s = get_settings()
     body = build_status(db.get_last_fed_at("peanut"), "peanut")
     body["fed_today"] = db.count_feeds_today(day_start(now()), "peanut")

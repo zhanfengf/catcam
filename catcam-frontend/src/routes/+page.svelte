@@ -1,7 +1,7 @@
 <script>
   import { onMount, onDestroy, afterUpdate, tick } from 'svelte';
   import '../app.css';
-  import { getStatus, feed, adminFeed, adminFeedTest, adminWetFood, adminGetWetReservation, adminSaveWetReservation, adminCancelWetReservation, adminSetAnnouncement, adminSetCooldown, adminSetAutoFeed, adminSetFasting, adminClearFasting, adminHistory, adminFeedEvents, adminSetFeedEventEaters, getRecordings, getActivity } from '$lib/api.js';
+  import { getStatus, feed, adminFeed, adminFeedTest, adminWetFood, adminGetWetReservation, adminSaveWetReservation, adminCancelWetReservation, adminSetAnnouncement, adminSetCooldown, adminSetAutoFeed, adminSetFasting, adminClearFasting, adminHistory, adminOnlineCount, adminFeedEvents, adminSetFeedEventEaters, getRecordings, getActivity } from '$lib/api.js';
   import { VideoRTC } from '$lib/video-rtc.js';
   import OverviewAdminPanel from '$lib/OverviewAdminPanel.svelte';
   import Snowfall from '$lib/Snowfall.svelte';
@@ -61,6 +61,9 @@
       feedBtnFeeding: '餵緊…',
       feedBtnReady: '🍚 餵貓',
       fedToday: '訪客餵食咗',
+      onlineVisitors: '全站目前在線',
+      onlineUnit: '個瀏覽器',
+      onlineHint: '按最近 45 秒活躍網頁估算；同一瀏覽器多分頁只計一次。',
       cameraFeedCount: (count) => `今日餵食 ${count ?? '—'} 次`,
       times: '次',
       hintLine1: (min, g) => `每 ${min} 分鐘可以餵一次（${g}g），`,
@@ -231,6 +234,9 @@
       feedBtnFeeding: 'Feeding…',
       feedBtnReady: '🍚 Feed Cat',
       fedToday: 'Fed by visitors',
+      onlineVisitors: 'Online now across the site',
+      onlineUnit: 'browsers',
+      onlineHint: 'Estimated from pages active in the last 45 seconds; multiple tabs in one browser count once.',
       cameraFeedCount: (count) => `Feeds today: ${count ?? '—'}`,
       times: 'times',
       hintLine1: (min, g) => `Feed once every ${min} min (${g}g),`,
@@ -524,6 +530,7 @@
   let adminUnlockError = '';
   let unlockingAdmin = false;
   let adminToken = null;
+  let onlineCount = null;
   let overviewAdminRevision = 0;
   let adminFeeding = false;
   let adminTesting = false;
@@ -578,6 +585,25 @@
     } catch (e) {
       showToast('err', t.connErr);
     }
+  }
+
+  async function loadOnlineCount() {
+    const token = adminToken;
+    if (!token || document.hidden) return;
+    try {
+      const { httpOk, data } = await adminOnlineCount(token);
+      if (token !== adminToken) return;
+      if (httpOk && data.ok) onlineCount = data.count;
+      else if (data.reason === 'unauthorized') lockAdmin();
+      else onlineCount = null;
+    } catch {
+      if (token === adminToken) onlineCount = null;
+    }
+  }
+
+  function handlePresenceVisibilityChange() {
+    if (document.hidden) return;
+    refresh().then(loadOnlineCount);
   }
 
   function showToast(type, text) {
@@ -839,6 +865,7 @@
     }
     adminToken = token;
     localStorage.setItem(ADMIN_TOKEN_KEY, token);
+    loadOnlineCount();
     closeAdminModal();
     showToast('ok', t.unlockedToast);
     if (selectedPet === null) await refresh();
@@ -851,6 +878,7 @@
 
   function lockAdmin() {
     adminToken = null;
+    onlineCount = null;
     localStorage.removeItem(ADMIN_TOKEN_KEY);
     showToast('ok', t.lockedToast);
     history = null;
@@ -1311,6 +1339,7 @@
     refreshChristmasTheme();
     themeTimer = setInterval(refreshChristmasTheme, 30000);
     document.addEventListener('visibilitychange', refreshChristmasTheme);
+    document.addEventListener('visibilitychange', handlePresenceVisibilityChange);
     if (new URLSearchParams(window.location.search).get('pet') === 'peanut') {
       selectedPet = 'peanut';
     }
@@ -1321,10 +1350,10 @@
     adminToken = localStorage.getItem(ADMIN_TOKEN_KEY);
     if (adminToken && selectedPet !== null) loadHistory();
     if (adminToken && selectedPet !== null) loadWetReservations();
-    refresh();
+    refresh().then(() => { if (adminToken) loadOnlineCount(); });
     loadActivity();
     if (adminToken && selectedPet !== null) loadAdminEvents(true);
-    pollTimer = setInterval(refresh, 15000);
+    pollTimer = setInterval(() => { refresh(); loadOnlineCount(); }, 15000);
     // a fresh clip only lands ~1 min after a feed (post-roll + ffmpeg), so a
     // slower 30s cadence is plenty and keeps /recordings cheap
     activityTimer = setInterval(loadActivity, 30000);
@@ -1355,6 +1384,7 @@
   onDestroy(() => {
     document.documentElement.classList.remove('christmas-theme');
     document.removeEventListener('visibilitychange', refreshChristmasTheme);
+    document.removeEventListener('visibilitychange', handlePresenceVisibilityChange);
     clearInterval(themeTimer);
     document.removeEventListener('click', startMusicOnFirstInteraction, true);
     document.removeEventListener('visibilitychange', handleMusicVisibilityChange);
@@ -1529,6 +1559,11 @@
       </div>
       <section class="admin-panel overview-global-admin" aria-label={t.siteSettings}>
         <h2>{t.siteSettings}</h2>
+        <div class="stat" role="status" aria-live="polite">
+          <span class="k">{t.onlineVisitors}</span>
+          <span class="v">{onlineCount === null ? '—' : `${onlineCount} ${t.onlineUnit}`}</span>
+        </div>
+        <p class="online-hint">{t.onlineHint}</p>
         <div class="overview-global-grid">
           <div class="history">
             <div class="history-head"><div class="history-title">{t.announcementSectionTitle}</div></div>
@@ -1671,6 +1706,11 @@
   {#if adminToken && selectedPet !== null}
     <section class="admin-panel">
       <h2>{selectedPet === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs} · Admin</h2>
+      <div class="stat" role="status" aria-live="polite">
+        <span class="k">{t.onlineVisitors}</span>
+        <span class="v">{onlineCount === null ? '—' : `${onlineCount} ${t.onlineUnit}`}</span>
+      </div>
+      <p class="online-hint">{t.onlineHint}</p>
       {#if status}
         <div class="stat">
           <span class="k">{t.fedToday}</span>
@@ -2761,6 +2801,12 @@
   .stat .v {
     font-size: 15px;
     font-weight: 600;
+  }
+  .online-hint {
+    margin: 0 0 8px;
+    color: var(--text-dim);
+    font-size: 12px;
+    text-align: center;
   }
   .admin-btn {
     width: 100%;

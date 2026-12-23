@@ -288,6 +288,15 @@ cache 在 `is_online()`。`GET /status` 會以 `ha_online` 回傳結果；HA 斷
 `502`。真正 HA 故障亦會同時中斷相機，因為 go2rtc 上游 WHEP 同樣經過 HA；
 詳見根目錄 README 的 `feed-ha-offline.png` 截圖。
 
+## Admin 全站在線數
+
+前端每 15 秒讀取 `/status` 或 `/pets/peanut/status` 時，若頁面在前景，會附上一個
+瀏覽器產生的 UUID。`app/presence.py` 只在記憶體保留最近 45 秒的 UUID，
+同一瀏覽器開多個分頁仍只計一次。離開或切到背景後，逾時會自動移除。
+`GET /admin/online` 要求與其他 Admin API 相同的 HMAC 簽署，只回傳數量；
+不保存 IP、不新增資料表。重啟後計數重新累積。這是活躍瀏覽器的估算，
+並非可驗證的真人數；舊版網頁要重新載入後才會參與計數。
+
 ## 串流看門狗（`stream_offline` 及自動修復）
 
 `ha_online` 只能回答「HA 能否連線」，但最常見的故障剛好相反：HA 保持在線，

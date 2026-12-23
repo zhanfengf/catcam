@@ -122,6 +122,11 @@ Preview 的花生餵食只寫入隔離資料庫，不會叫真機出糧。
 | 解除禁食 | `POST /admin/fasting/clear` | Admin 簽署 |
 | 設定自動餵食 | `POST /admin/auto-feed` | Admin 簽署；同日時段，結束最遲 22:59 |
 | 今日 PetKit 紀錄 | `GET /admin/history` | Admin 簽署 |
+| 全站目前在線 | `GET /admin/online` | Admin 簽署；最近 45 秒活躍瀏覽器數，雙鏡頭與獨立鏡頭共用 |
+
+Admin 在線數以訪客現有的 `/status` 請求估算；同一瀏覽器多分頁只計一次，
+網頁停止活動約 45 秒後會從數字移除。只暫存在後端記憶體，不寫入資料庫；
+服務重啟後待活躍瀏覽器下次讀取狀態再重新計數。這是瀏覽器數，不能精確代表人數。
 
 直接呼叫公開的 `POST /feed` 亦不能繞過開放時間或 cooldown，因為後端會在
 呼叫 Home Assistant 前重新檢查：

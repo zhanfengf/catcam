@@ -2,8 +2,25 @@ const API_BASE = import.meta.env.VITE_API_BASE ?? '';
 
 const petPath = (petId) => petId === 'peanut' ? '/pets/peanut' : '';
 
+let presenceId;
+function presenceHeaders() {
+  if (typeof document === 'undefined' || document.hidden) return {};
+  if (!presenceId) {
+    try {
+      const key = 'catcam_presence_id';
+      presenceId = localStorage.getItem(key) || crypto.randomUUID();
+      localStorage.setItem(key, presenceId);
+    } catch {
+      presenceId = crypto.randomUUID();
+    }
+  }
+  return { 'X-CatCam-Presence': presenceId };
+}
+
 export async function getStatus(petId = 'roll_roll') {
-  const r = await fetch(`${API_BASE}${petPath(petId)}/status`, { cache: 'no-store' });
+  const r = await fetch(`${API_BASE}${petPath(petId)}/status`, {
+    cache: 'no-store', headers: presenceHeaders()
+  });
   if (!r.ok) throw new Error(`status ${r.status}`);
   return r.json();
 }
@@ -245,6 +262,21 @@ export async function adminHistory(token, petId = 'roll_roll') {
   } catch (e) {
 
   }
+  return { httpOk: r.ok, status: r.status, data };
+}
+
+export async function adminOnlineCount(token) {
+  const path = '/admin/online';
+  const { timestamp, signature } = await signAdminRequest(token, 'GET', path);
+  const r = await fetch(`${API_BASE}${path}`, {
+    method: 'GET', cache: 'no-store',
+    headers: {
+      'X-Admin-Timestamp': timestamp,
+      'X-Admin-Signature': signature
+    }
+  });
+  let data = {};
+  try { data = await r.json(); } catch { /* Show unavailable count. */ }
   return { httpOk: r.ok, status: r.status, data };
 }
 
