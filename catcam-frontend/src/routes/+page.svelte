@@ -61,9 +61,8 @@
       feedBtnFeeding: '餵緊…',
       feedBtnReady: '🍚 餵貓',
       fedToday: '訪客餵食咗',
-      onlineVisitors: '全站目前在線',
-      onlineUnit: '個瀏覽器',
-      onlineHint: '按最近 45 秒活躍網頁估算；同一瀏覽器多分頁只計一次。',
+      onlineVisitors: '目前在線',
+      onlineUnit: '人',
       cameraFeedCount: (count) => `今日餵食 ${count ?? '—'} 次`,
       times: '次',
       hintLine1: (min, g) => `每 ${min} 分鐘可以餵一次（${g}g），`,
@@ -234,9 +233,8 @@
       feedBtnFeeding: 'Feeding…',
       feedBtnReady: '🍚 Feed Cat',
       fedToday: 'Fed by visitors',
-      onlineVisitors: 'Online now across the site',
-      onlineUnit: 'browsers',
-      onlineHint: 'Estimated from pages active in the last 45 seconds; multiple tabs in one browser count once.',
+      onlineVisitors: 'Online now',
+      onlineUnit: 'people',
       cameraFeedCount: (count) => `Feeds today: ${count ?? '—'}`,
       times: 'times',
       hintLine1: (min, g) => `Feed once every ${min} min (${g}g),`,
@@ -1559,11 +1557,10 @@
       </div>
       <section class="admin-panel overview-global-admin" aria-label={t.siteSettings}>
         <h2>{t.siteSettings}</h2>
-        <div class="stat" role="status" aria-live="polite">
-          <span class="k">{t.onlineVisitors}</span>
-          <span class="v">{onlineCount === null ? '—' : `${onlineCount} ${t.onlineUnit}`}</span>
+        <div class="stat online-stat" role="status" aria-live="polite">
+          <span class:unavailable={onlineCount === null} class="online-dot" aria-hidden="true"></span>
+          <span>{t.onlineVisitors} {onlineCount === null ? '—' : onlineCount} {t.onlineUnit}</span>
         </div>
-        <p class="online-hint">{t.onlineHint}</p>
         <div class="overview-global-grid">
           <div class="history">
             <div class="history-head"><div class="history-title">{t.announcementSectionTitle}</div></div>
@@ -1706,11 +1703,10 @@
   {#if adminToken && selectedPet !== null}
     <section class="admin-panel">
       <h2>{selectedPet === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs} · Admin</h2>
-      <div class="stat" role="status" aria-live="polite">
-        <span class="k">{t.onlineVisitors}</span>
-        <span class="v">{onlineCount === null ? '—' : `${onlineCount} ${t.onlineUnit}`}</span>
+      <div class="stat online-stat" role="status" aria-live="polite">
+        <span class:unavailable={onlineCount === null} class="online-dot" aria-hidden="true"></span>
+        <span>{t.onlineVisitors} {onlineCount === null ? '—' : onlineCount} {t.onlineUnit}</span>
       </div>
-      <p class="online-hint">{t.onlineHint}</p>
       {#if status}
         <div class="stat">
           <span class="k">{t.fedToday}</span>
@@ -2802,11 +2798,25 @@
     font-size: 15px;
     font-weight: 600;
   }
-  .online-hint {
-    margin: 0 0 8px;
-    color: var(--text-dim);
-    font-size: 12px;
-    text-align: center;
+  .online-stat {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .online-dot {
+    width: 10px;
+    height: 10px;
+    flex: none;
+    border-radius: 50%;
+    background: #18a058;
+    box-shadow: 0 0 0 3px rgba(24, 160, 88, 0.15);
+  }
+  .online-dot.unavailable {
+    background: var(--text-dim);
+    box-shadow: none;
   }
   .admin-btn {
     width: 100%;
