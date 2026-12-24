@@ -293,7 +293,7 @@ export async function adminFeedEvents(token, petId, offset = 0) {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-export async function adminSetFeedEventEaters(token, eventId, eaterMode) {
+export async function adminSetFeedEventEaters(token, eventId, eaterIds, restoreDefault = false) {
   const path = '/admin/feed-event-eaters';
   const { timestamp, signature } = await signAdminRequest(token, 'POST', path);
   const r = await fetch(`${API_BASE}${path}`, {
@@ -303,7 +303,7 @@ export async function adminSetFeedEventEaters(token, eventId, eaterMode) {
       'X-Admin-Timestamp': timestamp,
       'X-Admin-Signature': signature
     },
-    body: JSON.stringify({ event_id: eventId, eater_mode: eaterMode })
+    body: JSON.stringify({ event_id: eventId, eater_ids: eaterIds, restore_default: restoreDefault })
   });
   let data = {};
   try { data = await r.json(); } catch (e) { /* Show the HTTP error below. */ }

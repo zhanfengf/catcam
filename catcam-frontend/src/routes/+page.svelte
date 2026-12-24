@@ -38,6 +38,7 @@
       eaterModeSource: (name) => `還原預設（${name}）`,
       eaterModeBoth: '兩隻都食',
       eaterModeOther: (name) => `只記 ${name}`,
+      eaterRestore: '還原預設',
       eaterCorrected: (names) => `已更正進食記錄：${names}`,
       eaterSave: '儲存更正',
       eaterSaved: '進食記錄已更正',
@@ -211,6 +212,7 @@
       eaterModeSource: (name) => `Default (${name})`,
       eaterModeBoth: 'Both cats ate',
       eaterModeOther: (name) => `${name} only`,
+      eaterRestore: 'Restore default',
       eaterCorrected: (names) => `Eating record corrected: ${names}`,
       eaterSave: 'Save correction',
       eaterSaved: 'Eating record updated',
@@ -813,7 +815,8 @@
         source: e.source,
         note: e.note,
         pet_id: e.pet_id,
-        eater_mode: e.eater_mode || 'source'
+        eaters: e.eaters || [e.pet_id],
+        eater_basis: e.eater_basis || 'default'
       }];
       if (e.clip) {
         lines.push({ id: e.id, kind: 'clip', at: e.clip_ready_at || e.fed_at, clip: e.clip, pet_id: e.pet_id });
@@ -920,10 +923,17 @@
     }
   }
 
-  function eaterNames(mode, petId) {
-    const source = petId === 'peanut' ? t.petPeanut : t.petRoll;
-    const other = petId === 'peanut' ? t.petRoll : t.petPeanut;
-    return mode === 'both' ? `${source}＋${other}` : mode === 'other' ? other : source;
+  const eaterPets = ['roll_roll', 'peanut'];
+  function eaterNames(ids) {
+    return (ids || []).map((id) => id === 'peanut' ? t.petPeanut : id === 'roll_roll' ? t.petRoll : id).join('＋');
+  }
+  function sameEaters(a, b) {
+    return JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
+  }
+  function toggleEater(event, id) {
+    const current = eaterDrafts[event.id] || event.eaters;
+    const next = current.includes(id) ? current.filter((eater) => eater !== id) : [...current, id];
+    if (next.length) eaterDrafts = { ...eaterDrafts, [event.id]: next };
   }
 
   let adminEventsRequest = 0;
@@ -955,20 +965,20 @@
     if (httpOk && data.ok) {
       adminEvents = reset ? data.events : [...(adminEvents || []), ...data.events];
       adminEventsHasMore = data.has_more;
-      eaterDrafts = Object.fromEntries(adminEvents.map((event) => [event.id, event.eater_mode]));
+      eaterDrafts = Object.fromEntries(adminEvents.map((event) => [event.id, [...event.eaters]]));
     } else {
       adminEventsError = true;
       if (data.reason === 'unauthorized') lockAdmin();
     }
   }
 
-  async function saveEventEaters(event) {
-    const mode = eaterDrafts[event.id];
-    if (!adminToken || savingEaterId !== null || mode === event.eater_mode) return;
+  async function saveEventEaters(event, restore = false) {
+    const ids = restore ? [event.pet_id] : eaterDrafts[event.id];
+    if (!adminToken || savingEaterId !== null || (!restore && sameEaters(ids, event.eaters))) return;
     savingEaterId = event.id;
     let response;
     try {
-      response = await adminSetFeedEventEaters(adminToken, event.id, mode);
+      response = await adminSetFeedEventEaters(adminToken, event.id, ids, restore);
     } catch (error) {
       savingEaterId = null;
       showToast('err', t.eaterSaveFailed);
@@ -978,6 +988,7 @@
     savingEaterId = null;
     if (httpOk && data.ok) {
       adminEvents = adminEvents.map((item) => item.id === event.id ? data.event : item);
+      eaterDrafts = { ...eaterDrafts, [event.id]: [...data.event.eaters] };
       showToast('ok', t.eaterSaved);
       await loadActivity();
     } else {
@@ -1534,9 +1545,9 @@
                   <span class="activity-who">{t.activitySystem}</span>
                 </div>
                 <div class="activity-item-body">
-                  {#if line.eater_mode !== 'source'}
+                  {#if line.eater_basis === 'admin'}
                     {line.source === 'auto' ? '🤖' : line.source === 'admin_wet_food' ? '🥫🐟' : '🍚'}
-                    {t.eaterCorrected(eaterNames(line.eater_mode, line.pet_id))}
+                    {t.eaterCorrected(eaterNames(line.eaters))}
                   {:else if line.source === 'auto' && line.note}
                     {line.pet_id === 'peanut' ? t.peanutActivityAutoMsg(line.note, status?.cooldown_minutes ?? 120) : t.activityAutoMsg(line.note, status?.cooldown_minutes ?? 120)}
                   {:else if line.source === 'admin_wet_food'}
@@ -1681,9 +1692,9 @@
                   <span class="activity-who">{t.activitySystem}</span>
                 </div>
                 <div class="activity-item-body">
-                  {#if line.eater_mode !== 'source'}
+                  {#if line.eater_basis === 'admin'}
                     {line.source === 'auto' ? '🤖' : line.source === 'admin_wet_food' ? '🥫🐟' : '🍚'}
-                    {t.eaterCorrected(eaterNames(line.eater_mode, line.pet_id))}
+                    {t.eaterCorrected(eaterNames(line.eaters))}
                   {:else if line.source === 'auto' && line.note}
                     {selectedPet === 'peanut' ? t.peanutActivityAutoMsg(line.note, status?.cooldown_minutes ?? 120) : t.activityAutoMsg(line.note, status?.cooldown_minutes ?? 120)}
                   {:else if line.source === 'admin_wet_food'}
@@ -1944,15 +1955,14 @@
             <div class="eater-event-row">
               <div class="eater-event-head">
                 <span>{event.fed_at.slice(0, 4)}-{formatRecordingTime(event.fed_at)}</span>
-                <span>{event.source === 'admin_wet_food' ? '🥫🐟' : '🍚'} {event.eater_mode === 'source' ? t.eaterDefault(eaterNames(event.eater_mode, event.pet_id)) : t.eaterMarked(eaterNames(event.eater_mode, event.pet_id))}</span>
+                <span>{event.source === 'admin_wet_food' ? '🥫🐟' : '🍚'} {event.eater_basis === 'default' ? t.eaterDefault(eaterNames(event.eaters)) : t.eaterMarked(eaterNames(event.eaters))}</span>
               </div>
               <div class="eater-event-actions">
-                <select value={eaterDrafts[event.id] || event.eater_mode} on:change={(e) => (eaterDrafts = { ...eaterDrafts, [event.id]: e.currentTarget.value })} aria-label={t.eaterEditTitle}>
-                  <option value="source">{t.eaterModeSource(event.pet_id === 'peanut' ? t.petPeanut : t.petRoll)}</option>
-                  <option value="both">{t.eaterModeBoth}</option>
-                  <option value="other">{t.eaterModeOther(event.pet_id === 'peanut' ? t.petRoll : t.petPeanut)}</option>
-                </select>
-                <button type="button" disabled={savingEaterId !== null || (eaterDrafts[event.id] || event.eater_mode) === event.eater_mode} on:click={() => saveEventEaters(event)}>{t.eaterSave}</button>
+                {#each eaterPets as eaterId}
+                  <label class="eater-choice"><input type="checkbox" checked={(eaterDrafts[event.id] || event.eaters).includes(eaterId)} on:change={() => toggleEater(event, eaterId)} />{eaterId === 'peanut' ? t.petPeanut : t.petRoll}</label>
+                {/each}
+                <button type="button" disabled={savingEaterId !== null || sameEaters(eaterDrafts[event.id] || event.eaters, event.eaters)} on:click={() => saveEventEaters(event)}>{t.eaterSave}</button>
+                <button type="button" disabled={savingEaterId !== null || (event.eater_basis === 'default' && sameEaters(event.eaters, [event.pet_id]))} on:click={() => saveEventEaters(event, true)}>{t.eaterRestore}</button>
               </div>
             </div>
           {/each}
@@ -2263,7 +2273,9 @@
   .eater-event-row { padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); }
   .eater-event-head, .eater-event-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .eater-event-head { margin-bottom: 8px; font-size: 13px; font-weight: 700; }
-  .eater-event-actions select { min-width: 0; flex: 1; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: white; }
+  .eater-event-actions { flex-wrap: wrap; justify-content: flex-start; }
+  .eater-choice { display: inline-flex; align-items: center; gap: 4px; }
+  .eater-choice input { width: auto; }
   .eater-event-actions button, .eater-load-more { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--mint); color: var(--text); font-weight: 700; cursor: var(--cursor-pointer); }
   .eater-event-actions button:disabled, .eater-load-more:disabled { opacity: .55; cursor: default; }
   .eater-load-more { display: block; width: 100%; margin-top: 10px; }

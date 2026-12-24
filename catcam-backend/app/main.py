@@ -695,9 +695,14 @@ async def admin_feed_event_eaters(request: Request):
         return JSONResponse(status_code=403, content={"ok": False, "reason": "unauthorized"})
     try:
         body = await request.json()
-        event = db.set_feed_event_eater_mode(body.get("event_id"),
-                                              body.get("eater_mode"), now(),
-                                              client_ip(request))
+        if "eater_ids" in body:
+            event = db.set_feed_event_eaters(body.get("event_id"), body.get("eater_ids"),
+                                             now(), client_ip(request),
+                                             body.get("restore_default", False))
+        else:  # Compatibility with pages cached before this migration.
+            event = db.set_feed_event_eater_mode(body.get("event_id"),
+                                                  body.get("eater_mode"), now(),
+                                                  client_ip(request))
     except (ValueError, TypeError, AttributeError):
         return JSONResponse(status_code=422, content={"ok": False, "reason": "invalid_eater_mode",
                                                  "message": "請選擇有效嘅餵食事件同進食記錄"})

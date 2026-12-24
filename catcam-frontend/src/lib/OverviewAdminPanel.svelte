@@ -85,7 +85,7 @@
       if (httpOk && data.ok) {
         events = reset ? data.events : [...(events ?? []), ...data.events];
         eventsHasMore = data.has_more;
-        eaterDrafts = Object.fromEntries(events.map((event) => [event.id, event.eater_mode]));
+        eaterDrafts = Object.fromEntries(events.map((event) => [event.id, [...event.eaters]]));
       } else if (data.reason === 'unauthorized') onLock();
     } catch { error = t.eaterSaveFailed; }
     eventsLoading = false;
@@ -182,21 +182,30 @@
     busy = '';
   }
 
-  function eaterNames(mode, sourcePet) {
-    const source = sourcePet === 'peanut' ? t.petPeanut : t.petRoll;
-    const other = sourcePet === 'peanut' ? t.petRoll : t.petPeanut;
-    return mode === 'both' ? `${source}＋${other}` : mode === 'other' ? other : source;
+  const eaterPets = ['roll_roll', 'peanut'];
+  function eaterNames(ids) {
+    return (ids || []).map((id) => id === 'peanut' ? t.petPeanut : id === 'roll_roll' ? t.petRoll : id).join('＋');
+  }
+  function sameEaters(a, b) {
+    return JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
+  }
+  function toggleEater(event, id) {
+    const current = eaterDrafts[event.id] || event.eaters;
+    const next = current.includes(id) ? current.filter((eater) => eater !== id) : [...current, id];
+    if (next.length) eaterDrafts = { ...eaterDrafts, [event.id]: next };
   }
 
-  async function saveEaters(event) {
-    const mode = eaterDrafts[event.id];
-    if (busy || !token || mode === event.eater_mode) return;
+  async function saveEaters(event, restore = false) {
+    const ids = restore ? [event.pet_id] : eaterDrafts[event.id];
+    if (busy || !token || (!restore && sameEaters(ids, event.eaters))) return;
     busy = 'eaters';
     try {
-      const { httpOk, data } = await adminSetFeedEventEaters(token, event.id, mode);
+      const { httpOk, data } = await adminSetFeedEventEaters(token, event.id, ids, restore);
       if (httpOk && data.ok) {
         events = events.map((item) => item.id === event.id ? data.event : item);
+        eaterDrafts = { ...eaterDrafts, [event.id]: [...data.event.eaters] };
         onToast('ok', t.eaterSaved);
+        onRefresh();
       } else fail(data, t.eaterSaveFailed);
     } catch { fail(null, t.connErr); }
     busy = '';
@@ -280,14 +289,13 @@
       {#each events as event (event.id)}
         <div class="event">
           <strong>{event.fed_at.slice(0, 16).replace('T', ' ')} · {event.source === 'admin_wet_food' ? '🥫🐟' : '🍚'}</strong>
-          <span>{event.eater_mode === 'source' ? t.eaterDefault(eaterNames(event.eater_mode, event.pet_id)) : t.eaterMarked(eaterNames(event.eater_mode, event.pet_id))}</span>
+          <span>{event.eater_basis === 'default' ? t.eaterDefault(eaterNames(event.eaters)) : t.eaterMarked(eaterNames(event.eaters))}</span>
           <div class="event-controls">
-            <select value={eaterDrafts[event.id] || event.eater_mode} on:change={(e) => (eaterDrafts = { ...eaterDrafts, [event.id]: e.currentTarget.value })} aria-label={t.eaterEditTitle}>
-              <option value="source">{t.eaterModeSource(event.pet_id === 'peanut' ? t.petPeanut : t.petRoll)}</option>
-              <option value="both">{t.eaterModeBoth}</option>
-              <option value="other">{t.eaterModeOther(event.pet_id === 'peanut' ? t.petRoll : t.petPeanut)}</option>
-            </select>
-            <button disabled={!!busy || (eaterDrafts[event.id] || event.eater_mode) === event.eater_mode} on:click={() => saveEaters(event)}>{t.eaterSave}</button>
+            {#each eaterPets as eaterId}
+              <label class="eater-choice"><input type="checkbox" checked={(eaterDrafts[event.id] || event.eaters).includes(eaterId)} on:change={() => toggleEater(event, eaterId)} />{eaterId === 'peanut' ? t.petPeanut : t.petRoll}</label>
+            {/each}
+            <button disabled={!!busy || sameEaters(eaterDrafts[event.id] || event.eaters, event.eaters)} on:click={() => saveEaters(event)}>{t.eaterSave}</button>
+            <button disabled={!!busy || (event.eater_basis === 'default' && sameEaters(event.eaters, [event.pet_id]))} on:click={() => saveEaters(event, true)}>{t.eaterRestore}</button>
           </div>
         </div>
       {/each}
@@ -325,7 +333,8 @@
   .head button { min-height: 28px; }
   ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
   .event { display: grid; gap: 5px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 12px; }
-  .event-controls { display: flex; gap: 5px; }
-  .event-controls select { flex: 1; }
+  .event-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .eater-choice { display: inline-flex; align-items: center; gap: 4px; }
+  .eater-choice input { width: auto; }
   .error { color: var(--err); }
 </style>

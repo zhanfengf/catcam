@@ -102,6 +102,45 @@ def init_db(db_path: str) -> None:
                admin_ip TEXT
            )"""
     )
+    _conn.execute(
+        """CREATE TABLE IF NOT EXISTS feed_event_eater (
+               feed_event_id INTEGER NOT NULL,
+               pet_id TEXT NOT NULL,
+               basis TEXT NOT NULL CHECK (basis IN ('default', 'admin')),
+               PRIMARY KEY (feed_event_id, pet_id)
+           )"""
+    )
+    _conn.execute("CREATE INDEX IF NOT EXISTS feed_event_eater_pet_idx ON feed_event_eater(pet_id)")
+    _conn.execute(
+        """CREATE TABLE IF NOT EXISTS feed_event_eater_change (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               feed_event_id INTEGER NOT NULL,
+               old_eater_ids TEXT NOT NULL,
+               new_eater_ids TEXT NOT NULL,
+               changed_at TEXT NOT NULL,
+               admin_ip TEXT
+           )"""
+    )
+    # Existing two-cat modes are translated once. The anti-join makes startup
+    # migration safe to repeat without overwriting later admin corrections.
+    for event_id, pet_id, mode, updated_at in _conn.execute(
+        "SELECT id, pet_id, eater_mode, eater_updated_at FROM feed_event "
+        "WHERE NOT EXISTS (SELECT 1 FROM feed_event_eater WHERE feed_event_id = feed_event.id)"
+    ).fetchall():
+        other = "peanut" if pet_id == "roll_roll" else "roll_roll"
+        ids = [pet_id] if mode == "source" else [other] if mode == "other" else [pet_id, other]
+        _conn.executemany(
+            "INSERT INTO feed_event_eater (feed_event_id, pet_id, basis) VALUES (?, ?, ?)",
+            [(event_id, eater, "default" if mode == "source" else "admin") for eater in ids],
+        )
+    # A legacy "restore source" left eater_updated_at set. Repair only rows
+    # without a new-format change, so a later explicit admin choice is kept.
+    _conn.execute(
+        "UPDATE feed_event_eater SET basis = 'default' WHERE basis = 'admin' "
+        "AND feed_event_id IN (SELECT id FROM feed_event WHERE eater_mode = 'source') "
+        "AND NOT EXISTS (SELECT 1 FROM feed_event_eater_change c "
+        "WHERE c.feed_event_id = feed_event_eater.feed_event_id)"
+    )
     _conn.execute("CREATE INDEX IF NOT EXISTS feed_event_pet_id_idx ON feed_event(pet_id, id DESC)")
     log_cols = {r[1] for r in _conn.execute("PRAGMA table_info(feed_log)").fetchall()}
     if "pet_id" not in log_cols:
@@ -243,10 +282,14 @@ def add_feed_event(fed_at: datetime, source: str = "visitor", note: str | None =
                    pet_id: str = "roll_roll") -> None:
     with _lock:
         conn = _db()
-        conn.execute(
+        cursor = conn.execute(
             "INSERT INTO feed_event (fed_at, clip, clip_ready_at, source, note, pet_id) "
             "VALUES (?, NULL, NULL, ?, ?, ?)",
             (fed_at.isoformat(), source, note, pet_id),
+        )
+        conn.execute(
+            "INSERT INTO feed_event_eater (feed_event_id, pet_id, basis) VALUES (?, ?, 'default')",
+            (cursor.lastrowid, pet_id),
         )
         conn.commit()
 
@@ -269,17 +312,22 @@ def get_feed_events(since: datetime, pet_id: str | None = None) -> list[dict]:
             "WHERE fed_at >= ? AND (? IS NULL OR pet_id = ?) ORDER BY id DESC",
             (since.isoformat(), pet_id, pet_id),
         ).fetchall()
-    return [_feed_event_dict(r) for r in rows]
+        return [_feed_event_dict(r) for r in rows]
 
 
 def _feed_event_dict(row: tuple) -> dict:
     event_id, fed_at, clip, clip_ready_at, source, note, pet_id, mode, updated_at = row
-    other = "peanut" if pet_id == "roll_roll" else "roll_roll"
-    eaters = [pet_id] if mode == "source" else [other] if mode == "other" else [pet_id, other]
+    eater_rows = _db().execute(
+        "SELECT pet_id, basis FROM feed_event_eater WHERE feed_event_id = ? "
+        "ORDER BY CASE WHEN pet_id = ? THEN 0 ELSE 1 END, pet_id",
+        (event_id, pet_id),
+    ).fetchall()
+    eaters = [r[0] for r in eater_rows]
+    basis = eater_rows[0][1] if eater_rows else "default"
     return {"id": event_id, "fed_at": fed_at, "clip": clip,
             "clip_ready_at": clip_ready_at, "source": source or "visitor",
             "note": note, "pet_id": pet_id, "eater_mode": mode,
-            "eaters": eaters, "eater_updated_at": updated_at}
+            "eaters": eaters, "eater_basis": basis, "eater_updated_at": updated_at}
 
 
 def list_feed_events_for_admin(pet_id: str, limit: int = 20, offset: int = 0) -> list[dict]:
@@ -291,13 +339,15 @@ def list_feed_events_for_admin(pet_id: str, limit: int = 20, offset: int = 0) ->
             "FROM feed_event WHERE pet_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
             (pet_id, limit, offset),
         ).fetchall()
-    return [_feed_event_dict(r) for r in rows]
+        return [_feed_event_dict(r) for r in rows]
 
 
-def set_feed_event_eater_mode(event_id: int, mode: str, changed_at: datetime,
-                              admin_ip: str | None) -> dict | None:
-    if type(event_id) is not int or event_id < 1 or mode not in ("source", "both", "other"):
-        raise ValueError("invalid feed event or eater mode")
+def set_feed_event_eaters(event_id: int, eater_ids: list[str], changed_at: datetime,
+                          admin_ip: str | None, restore_default: bool = False) -> dict | None:
+    if (type(event_id) is not int or event_id < 1 or not isinstance(eater_ids, list)
+            or not eater_ids or any(not isinstance(eater, str) or not eater for eater in eater_ids)
+            or len(set(eater_ids)) != len(eater_ids) or type(restore_default) is not bool):
+        raise ValueError("invalid feed event or eater IDs")
     with _lock:
         conn = _db()
         row = conn.execute(
@@ -306,21 +356,57 @@ def set_feed_event_eater_mode(event_id: int, mode: str, changed_at: datetime,
         ).fetchone()
         if row is None:
             return None
-        old_mode = row[7]
-        if old_mode != mode:
+        known = {"roll_roll", "peanut"}
+        known.update(r[0] for r in conn.execute("SELECT DISTINCT pet_id FROM feed_event"))
+        if any(eater not in known for eater in eater_ids) or (restore_default and eater_ids != [row[6]]):
+            raise ValueError("unknown pet or invalid default")
+        old = _feed_event_dict(row)
+        new_ids = sorted(eater_ids)
+        basis = "default" if restore_default else "admin"
+        if sorted(old["eaters"]) != new_ids or old["eater_basis"] != basis:
             stamp = changed_at.isoformat()
+            conn.execute("DELETE FROM feed_event_eater WHERE feed_event_id = ?", (event_id,))
+            conn.executemany(
+                "INSERT INTO feed_event_eater (feed_event_id, pet_id, basis) VALUES (?, ?, ?)",
+                [(event_id, eater, basis) for eater in new_ids],
+            )
+            legacy_mode = ("source" if new_ids == [row[6]] else
+                           "other" if len(new_ids) == 1 else "both")
             conn.execute("UPDATE feed_event SET eater_mode = ?, eater_updated_at = ? WHERE id = ?",
-                         (mode, stamp, event_id))
+                         (legacy_mode, stamp, event_id))
             conn.execute(
-                "INSERT INTO feed_event_eater_audit (feed_event_id, old_mode, new_mode, changed_at, admin_ip) "
-                "VALUES (?, ?, ?, ?, ?)", (event_id, old_mode, mode, stamp, admin_ip),
+                "INSERT INTO feed_event_eater_change "
+                "(feed_event_id, old_eater_ids, new_eater_ids, changed_at, admin_ip) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (event_id, json.dumps(old["eaters"]), json.dumps(new_ids), stamp, admin_ip),
             )
             conn.commit()
             row = conn.execute(
                 "SELECT id, fed_at, clip, clip_ready_at, source, note, pet_id, eater_mode, eater_updated_at "
                 "FROM feed_event WHERE id = ?", (event_id,),
             ).fetchone()
-    return _feed_event_dict(row)
+        return _feed_event_dict(row)
+
+
+def set_feed_event_eater_mode(event_id: int, mode: str, changed_at: datetime,
+                              admin_ip: str | None) -> dict | None:
+    if type(event_id) is not int or event_id < 1 or mode not in ("source", "both", "other"):
+        raise ValueError("invalid feed event or eater mode")
+    with _lock:
+        row = _db().execute("SELECT pet_id, eater_mode FROM feed_event WHERE id = ?", (event_id,)).fetchone()
+    if row is None:
+        return None
+    other = "peanut" if row[0] == "roll_roll" else "roll_roll"
+    ids = [row[0]] if mode == "source" else [other] if mode == "other" else [row[0], other]
+    updated = set_feed_event_eaters(event_id, ids, changed_at, admin_ip, restore_default=mode == "source")
+    if row[1] != mode:
+        with _lock:
+            _db().execute(
+                "INSERT INTO feed_event_eater_audit (feed_event_id, old_mode, new_mode, changed_at, admin_ip) "
+                "VALUES (?, ?, ?, ?, ?)", (event_id, row[1], mode, changed_at.isoformat(), admin_ip),
+            )
+            _db().commit()
+    return updated
 
 
 def get_latest_feed_event(pet_id: str = "roll_roll") -> dict | None:
