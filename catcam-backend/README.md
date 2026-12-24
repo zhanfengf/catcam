@@ -88,6 +88,20 @@ Preview 已驗證模擬出糧與資料隔離；真機出糧、事件及錄影仍
 影片刪除，只清除過期影片連結。
 部署前已被舊清理程式刪掉的歷史事件不會自動重建；更正功能只適用於資料庫現存事件。
 
+### 加入第三隻貓前：明確記錄進食貓
+
+目前 `eater_mode=other` 只因系統得花生和 Roll Roll 兩隻貓才有唯一答案。
+凱雯已決定：**加入第三隻貓前**，改用 `feed_event_eater` 關聯表，逐筆存
+`feed_event_id` 與歸屬的 `pet_id`；一筆餵食事件可對應一隻或多隻貓。
+另保留歸屬依據（預設推定或 Admin 親自更正），避免把未觀察的預設值當成確證。
+餵食機／出糧來源仍獨立保留，進食歸屬的修改不應改動出糧、錄影或 Cooldown。
+
+- [ ] 先備份正式 DB，在 Preview 做可重跑的遷移：舊 `source` 轉成來源貓，
+      `other` 轉成目前唯一的另一隻貓，`both` 轉成兩筆進食貓關聯；核對事件與歸屬總數。
+- [ ] 調整 `/activity`、Admin 更正 API、鏡頭右上角統計及審計紀錄，直接讀寫明確的
+      進食貓 ID；Admin 改用可選多隻貓的介面，不再推斷「另一隻」。
+- [ ] 核對兩隻貓的歷史更正及今日次數後，才在正式版遷移並加入第三隻貓。
+
 `POST /admin/feed`、`/admin/feed-test`、`/admin/wet-food`、
 `/admin/wet-food-reservation`、`/admin/wet-food-reservation/cancel`、
 `/admin/announcement`、`/admin/cooldown`、`/admin/auto-feed`、`/admin/fasting`、
