@@ -63,7 +63,7 @@
       fedToday: '訪客餵食咗',
       onlineVisitors: '目前在線',
       onlineUnit: '人',
-      cameraFeedCount: (count) => `今日餵食 ${count ?? '—'} 次`,
+      cameraFeedCount: (petId, count) => `${petId === 'peanut' ? '花生' : 'Roll Roll'} ${count ?? '—'} 次`,
       times: '次',
       hintLine1: (min, g) => `每 ${min} 分鐘可以餵一次（${g}g），`,
       hintLine2: (close) => `夜晚 ${close} 之後 Roll Roll 要瞓覺喇 🌙`,
@@ -235,7 +235,7 @@
       fedToday: 'Fed by visitors',
       onlineVisitors: 'Online now',
       onlineUnit: 'people',
-      cameraFeedCount: (count) => `Feeds today: ${count ?? '—'}`,
+      cameraFeedCount: (petId, count) => `${petId === 'peanut' ? 'Peanut' : 'Roll Roll'}: ${count ?? '—'} feeds`,
       times: 'times',
       hintLine1: (min, g) => `Feed once every ${min} min (${g}g),`,
       hintLine2: (close) => `Roll Roll sleeps after ${close} 🌙`,
@@ -755,6 +755,16 @@
     recordingsLoading = false;
   }
 
+  function countActualEaters(events) {
+    const counts = { roll_roll: 0, peanut: 0 };
+    for (const event of events) {
+      for (const eater of event.eaters || []) {
+        if (eater === 'roll_roll' || eater === 'peanut') counts[eater] += 1;
+      }
+    }
+    return counts;
+  }
+
   // every real dispense (site/app/physical/auto) lands one feed_event, with
   // its clip filled in ~1 min later once the recording renders. an owner wet-
   // food meal is inserted directly with source=admin_wet_food and deliberately
@@ -763,36 +773,28 @@
   async function loadActivity() {
     const pet = selectedPet;
     if (activity === null) activityLoading = true;
+    const results = await Promise.allSettled([getActivity('roll_roll'), getActivity('peanut')]);
+    if (pet !== selectedPet) return;
+    const failed = results.map((result, index) => result.status === 'rejected' ? index : -1).filter((index) => index !== -1);
+    activityCounts = failed.length === 0
+      ? countActualEaters(results.flatMap((result) => result.value.events || []))
+      : { roll_roll: null, peanut: null };
     if (pet === null) {
-      const results = await Promise.allSettled([getActivity('roll_roll'), getActivity('peanut')]);
-      if (pet === selectedPet) {
-        const failed = results.map((result, index) => result.status === 'rejected' ? index : -1).filter((index) => index !== -1);
-        activity = results.flatMap((result) => result.status === 'fulfilled' ? (result.value.events || []) : []);
-        activityCounts = {
-          roll_roll: results[0].status === 'fulfilled' ? (results[0].value.events || []).length : null,
-          peanut: results[1].status === 'fulfilled' ? (results[1].value.events || []).length : null
-        };
-        activityError = failed.length === 2;
-        activityWarning = failed.length === 1 ? t.activityPartialError(failed[0] === 0 ? t.cameraDownstairs : t.cameraUpstairs) : '';
-        activityLoading = false;
-      }
+      activity = results.flatMap((result) => result.status === 'fulfilled' ? (result.value.events || []) : []);
+      activityError = failed.length === 2;
+      activityWarning = failed.length === 1 ? t.activityPartialError(failed[0] === 0 ? t.cameraDownstairs : t.cameraUpstairs) : '';
+      activityLoading = false;
       return;
     }
-    try {
-      const data = await getActivity(pet);
-      if (pet === selectedPet) {
-        activity = data.events || [];
-        activityCounts = { ...activityCounts, [pet]: activity.length };
-        activityError = false;
-        activityWarning = '';
-      }
-    } catch (e) {
-      if (pet === selectedPet) {
-        activityError = true;
-        activityCounts = { ...activityCounts, [pet]: null };
-      }
+    const selectedResult = results[pet === 'peanut' ? 1 : 0];
+    if (selectedResult.status === 'fulfilled') {
+      activity = selectedResult.value.events || [];
+      activityError = false;
+      activityWarning = '';
+    } else {
+      activityError = true;
     }
-    if (pet === selectedPet) activityLoading = false;
+    activityLoading = false;
   }
 
   // two-phase: each event becomes a "fed" line at fed_at, plus — once its clip
@@ -1472,7 +1474,7 @@
               <img class="fasting-overlay overview-fasting-overlay" src="/fasting-overlay.jpg" alt={t.peanutFastingBtn} />
             {/if}
             <span class="overview-name" id="overview-upstairs-name">{t.cameraUpstairs}</span>
-            <span class="camera-feed-count">{t.cameraFeedCount(activityCounts.peanut)}</span>
+            <span class="camera-feed-count">{t.cameraFeedCount('peanut', activityCounts.peanut)}</span>
             <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
             <span class="sidecam-pip" aria-label={sideCameraConnected ? t.sideCamera : t.sideCameraOffline}>
               <video-rtc class="sidecam-video" bind:this={overviewSideRtcEl}></video-rtc>
@@ -1490,7 +1492,7 @@
               <img class="fasting-overlay overview-fasting-overlay" src="/fasting-overlay.jpg" alt={t.fastingBtn} />
             {/if}
             <span class="overview-name" id="overview-downstairs-name">{t.cameraDownstairs}</span>
-            <span class="camera-feed-count">{t.cameraFeedCount(activityCounts.roll_roll)}</span>
+            <span class="camera-feed-count">{t.cameraFeedCount('roll_roll', activityCounts.roll_roll)}</span>
             <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
           </button>
           <button class="overview-feed-btn" type="button" aria-describedby="overview-downstairs-name" class:ready={overviewStatus.roll_roll?.can_feed} disabled={feeding || !overviewStatus.roll_roll?.can_feed} on:click={() => onOverviewFeed('roll_roll')}>
@@ -1621,7 +1623,7 @@
           </svg>
         </button>
         <button class="stage-refresh" on:click={refreshCamera} aria-label={t.refreshLabel}>↻</button>
-        <span class="camera-feed-count stage-feed-count">{t.cameraFeedCount(activityCounts[selectedPet])}</span>
+        <span class="camera-feed-count stage-feed-count">{t.cameraFeedCount(selectedPet, activityCounts[selectedPet])}</span>
         <div class="stage-watermark" class:with-sidecam={selectedPet === 'peanut'}>cat.kelvinp.work</div>
         {#if status?.fasting}
           <img class="fasting-overlay" src="/fasting-overlay.jpg" alt={selectedPet === 'peanut' ? t.peanutFastingBtn : t.fastingBtn} />
