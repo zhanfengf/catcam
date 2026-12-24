@@ -55,7 +55,7 @@
       peanutTitle: '家下有寶直播',
       petRoll: 'Roll Roll',
       petPeanut: '花生',
-      peanutHint: (min, portions) => `每 ${min} 分鐘可以餵花生一次（1 號糧倉 ${portions} 份）・每日 07:00 - 23:59 開放`,
+      peanutAmount: (n) => n === 1 ? '10g' : `${n} 份`,
       peanutActivityFedMsg: '🍚 啱啱餵咗花生',
       previewBanner: '模擬環境｜所有餵食只寫入測試資料，不會控制真正餵食機',
       live: '直播中',
@@ -67,8 +67,9 @@
       onlineUnit: '人',
       cameraFeedCount: (petId, count) => `${petId === 'peanut' ? '花生' : 'Roll Roll'} ${count ?? '—'} 次`,
       times: '次',
-      hintLine1: (min, g) => `每 ${min} 分鐘可以餵一次（${g}g），`,
-      hintLine2: (close) => `夜晚 ${close} 之後 Roll Roll 要瞓覺喇 🌙`,
+      hintLine1: (min, amount) => `每 ${min} 分鐘可以餵一次（${amount}），`,
+      hintLine2: (close, name) => `夜晚 ${close} 之後 ${name} 要瞓覺喇 🌙`,
+      overviewSleep: (close) => `夜晚 ${close} 之後 花生和Roll Roll 要瞓覺喇 🌙`,
       hintLine3: (open, close) => `每日 ${open} - ${close} 開放`,
       connErr: '連唔到伺服器，遲啲再試',
       fedFallback: '餵咗喇！🐱',
@@ -232,7 +233,7 @@
       openCamera: (name) => `Open ${name} live view`,
       petRoll: 'Roll Roll',
       petPeanut: 'Peanut',
-      peanutHint: (min, portions) => `Feed Peanut every ${min} min (${portions} portion from hopper 1) · Open 07:00–23:59 HK time`,
+      peanutAmount: (n) => n === 1 ? '10g' : `${n} portions`,
       peanutActivityFedMsg: '🍚 Peanut was just fed',
       previewBanner: 'PREVIEW｜All feeds use test data and never control the real feeder',
       live: 'LIVE',
@@ -244,8 +245,9 @@
       onlineUnit: 'people',
       cameraFeedCount: (petId, count) => `${petId === 'peanut' ? 'Peanut' : 'Roll Roll'}: ${count ?? '—'} feeds`,
       times: 'times',
-      hintLine1: (min, g) => `Feed once every ${min} min (${g}g),`,
-      hintLine2: (close) => `Roll Roll sleeps after ${close} 🌙`,
+      hintLine1: (min, amount) => `Feed once every ${min} min (${amount}),`,
+      hintLine2: (close, name) => `${name} sleeps after ${close} 🌙`,
+      overviewSleep: (close) => `Peanut and Roll Roll sleep after ${close} 🌙`,
       hintLine3: (open, close) => `Available ${open} - ${close} HK time`,
       connErr: "Can't connect, try again later",
       fedFallback: 'Fed! 🐱',
@@ -1526,6 +1528,13 @@
           </button>
         </div>
       </div>
+      {#if overviewStatus.roll_roll}
+        <p class="hint overview-hint">
+          {t.hintLine1(overviewStatus.roll_roll.cooldown_minutes, `${overviewStatus.roll_roll.amount}g`)}
+          {t.overviewSleep(overviewStatus.roll_roll.window.close)}
+          {t.hintLine3(overviewStatus.roll_roll.window.open, overviewStatus.roll_roll.window.close)}
+        </p>
+      {/if}
     </section>
     <aside class="activity overview-activity">
       <div class="activity-head">
@@ -1668,13 +1677,9 @@
 
       <section class="action">
         <p class="hint">
-          {#if selectedPet === 'peanut'}
-            {t.peanutHint(status?.cooldown_minutes ?? 120, status?.amount ?? 1)}
-          {:else}
-            {t.hintLine1(status?.cooldown_minutes ?? 120, status?.amount ?? 10)}
-            {t.hintLine2(status?.window?.close ?? '23:59')}
-            {t.hintLine3(status?.window?.open ?? '07:00', status?.window?.close ?? '23:59')}
-          {/if}
+          {t.hintLine1(status?.cooldown_minutes ?? 120, selectedPet === 'peanut' ? t.peanutAmount(status?.amount ?? 1) : `${status?.amount ?? 10}g`)}
+          {t.hintLine2(status?.window?.close ?? '23:59', selectedPet === 'peanut' ? t.petPeanut : t.petRoll)}
+          {t.hintLine3(status?.window?.open ?? '07:00', status?.window?.close ?? '23:59')}
         </p>
       </section>
     </div>
@@ -2174,6 +2179,7 @@
 
 <style>
   .overview { position: relative; }
+  .hint.overview-hint { margin-top: 8px; }
   .overview-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
   @media (min-width: 700px) { .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .overview-admin-grid, .overview-global-grid { display: grid; grid-template-columns: 1fr; gap: 12px; width: 100%; }
