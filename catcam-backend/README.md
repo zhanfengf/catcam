@@ -293,15 +293,13 @@ buffer 無論運行多久都只剩一個近乎空白的檔案。
 
 ## 每週精華影片
 
-`app/highlights.py` 是獨立背景 task。它會等待至下一個香港時間星期日 00:00，
-再從 `recordings/` 選取**過去 7 日每天最早的一段影片**，以
-`ffmpeg -f concat -c copy` 無損拼接成
-`highlights_dir/highlight_<start>_to_<end>.mp4`（預設 `./highlights`）。
-這個資料夾**沒有 route 亦沒有前端 UI**；它是私人暫存區，供主人檢查後再決定
-是否手動上載到 YouTube 等平台。請用 `pct pull`／`scp` 取回檔案，詳見
-`catcam-ct114-transfer` skill。排程 loop 以 `try`／`except` 包住編譯呼叫；若
-exception 逃出，`asyncio.Task` 會無聲地永久停止，之後每星期都不會再執行，直至
-服務重啟。
+香港時間逢星期日 00:00，`app/highlights.py` 會整理剛過去星期日至星期六的錄影。每日為 Roll Roll 和花生各選最早一段有效錄影，按檔名的香港時間由早到晚合併，每週最多 14 段。
+
+- 同時掃描 `recordings/` 及 `recordings/peanut/`，按 `feed_event.clip` 對照 `feed_event_eater`。以合併時的進食更正為準。沒有對應紀錄的舊片按原鏡頭歸屬。
+- 同一段共食影片如同時是兩隻貓當日首段，只播放一次。若其中一隻已有更早錄影，共食影片仍可作為另一隻的首段。
+- 私隱模式或餵罐罐沒有錄影，不佔名額。檔案遺失、沒有影格或 FFmpeg 解碼失敗，會順延至該貓當日下一段。全日無片便跳過該貓，整週無片不輸出。
+- 逐段驗證後用 FFmpeg 直接拼接，保留原片幀率。輸出影格總數必須與所選片段相符。成功才發佈到私人目錄 `highlights_dir/highlight_<start>_to_<end>.mp4`（預設 `./highlights`），已有同名成片不會覆寫。
+- 精華沒有公開路由或前端介面。可用 `pct pull` 和 `scp` 取回。合併錯誤會記入日誌，下一週照常執行。
 
 ## HA 連線檢查
 
