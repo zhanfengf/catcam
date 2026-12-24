@@ -190,15 +190,16 @@
   function sameEaters(a, b) {
     return JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
   }
-  function toggleEater(event, id) {
+  function setEater(event, id, checked) {
     const current = eaterDrafts[event.id] || event.eaters;
-    const next = current.includes(id) ? current.filter((eater) => eater !== id) : [...current, id];
-    if (next.length) eaterDrafts = { ...eaterDrafts, [event.id]: next };
+    // An empty draft is valid while switching cats, but cannot be saved.
+    const next = checked ? [...new Set([...current, id])] : current.filter((eater) => eater !== id);
+    eaterDrafts = { ...eaterDrafts, [event.id]: next };
   }
 
   async function saveEaters(event, restore = false) {
     const ids = restore ? [event.pet_id] : eaterDrafts[event.id];
-    if (busy || !token || (!restore && sameEaters(ids, event.eaters))) return;
+    if (busy || !token || (!restore && (!ids?.length || sameEaters(ids, event.eaters)))) return;
     busy = 'eaters';
     try {
       const { httpOk, data } = await adminSetFeedEventEaters(token, event.id, ids, restore);
@@ -295,9 +296,9 @@
           <span>{event.eater_basis === 'default' ? t.eaterDefault(eaterNames(event.eaters)) : t.eaterMarked(eaterNames(event.eaters))}</span>
           <div class="event-controls">
             {#each eaterPets as eaterId}
-              <label class="eater-choice"><input type="checkbox" checked={(eaterDrafts[event.id] || event.eaters).includes(eaterId)} on:change={() => toggleEater(event, eaterId)} />{eaterId === 'peanut' ? t.petPeanut : t.petRoll}</label>
+              <label class="eater-choice"><input type="checkbox" checked={(eaterDrafts[event.id] || event.eaters).includes(eaterId)} on:change={(e) => setEater(event, eaterId, e.currentTarget.checked)} />{eaterId === 'peanut' ? t.petPeanut : t.petRoll}</label>
             {/each}
-            <button disabled={!!busy || sameEaters(eaterDrafts[event.id] || event.eaters, event.eaters)} on:click={() => saveEaters(event)}>{t.eaterSave}</button>
+            <button disabled={!!busy || !eaterDrafts[event.id]?.length || sameEaters(eaterDrafts[event.id], event.eaters)} on:click={() => saveEaters(event)}>{t.eaterSave}</button>
             <button disabled={!!busy || (event.eater_basis === 'default' && sameEaters(event.eaters, [event.pet_id]))} on:click={() => saveEaters(event, true)}>{t.eaterRestore}</button>
           </div>
         </div>
