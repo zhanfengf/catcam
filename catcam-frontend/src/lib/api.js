@@ -122,7 +122,7 @@ export async function adminWetFood(token, petId = 'roll_roll') {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-async function wetReservationRequest(token, method, path, body) {
+async function signedAdminRequest(token, method, path, body) {
   const { timestamp, signature } = await signAdminRequest(token, method, path);
   const r = await fetch(`${API_BASE}${path}`, {
     method,
@@ -139,11 +139,11 @@ async function wetReservationRequest(token, method, path, body) {
 }
 
 export const adminGetWetReservation = (token, petId = 'roll_roll') =>
-  wetReservationRequest(token, 'GET', `${petPath(petId)}/admin/wet-food-reservation`);
+  signedAdminRequest(token, 'GET', `${petPath(petId)}/admin/wet-food-reservation`);
 export const adminSaveWetReservation = (token, date, start, end, petId = 'roll_roll') =>
-  wetReservationRequest(token, 'POST', `${petPath(petId)}/admin/wet-food-reservation`, { date, start, end });
+  signedAdminRequest(token, 'POST', `${petPath(petId)}/admin/wet-food-reservation`, { date, start, end });
 export const adminCancelWetReservation = (token, date, petId = 'roll_roll') =>
-  wetReservationRequest(token, 'POST', `${petPath(petId)}/admin/wet-food-reservation/cancel`, { date });
+  signedAdminRequest(token, 'POST', `${petPath(petId)}/admin/wet-food-reservation/cancel`, { date });
 
 export async function adminSetAnnouncement(token, text) {
   const { timestamp, signature } = await signAdminRequest(token, 'POST', '/admin/announcement');
@@ -330,3 +330,12 @@ export async function adminSetFeedEventEaters(token, eventId, eaterIds, restoreD
   try { data = await r.json(); } catch (e) { /* Show the HTTP error below. */ }
   return { httpOk: r.ok, status: r.status, data };
 }
+
+export async function cameraPrivacy() {
+  const res = await fetch(`${API_BASE}/privacy`, {cache: 'no-store', signal: AbortSignal.timeout(5000)});
+  if (!res.ok) throw Error('Privacy status unavailable');
+  return res.json();
+}
+
+export const setCameraPrivacy = (token, key, close, revision) =>
+  signedAdminRequest(token, 'POST', `/admin/privacy/${key}/${close ? 'close' : 'open'}/${revision}`);

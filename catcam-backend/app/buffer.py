@@ -1,3 +1,4 @@
+from . import privacy
 import asyncio
 import os
 from datetime import datetime, timedelta
@@ -89,6 +90,16 @@ def _cleanup_old() -> None:
                 f.unlink(missing_ok=True)
 
 
+async def pause(pet_id):
+    proc = _procs.get(pet_id)
+    if proc and proc.returncode is None:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.wait()
+
+
 async def _run_loop(pet_id: str) -> None:
     s = get_settings()
     stream = "peanut_h264" if pet_id == "peanut" else "petkit_h264"
@@ -101,6 +112,9 @@ async def _run_loop(pet_id: str) -> None:
     # created and _cleanup_old() deletes them within one cleanup cycle.
     env = {**os.environ, "TZ": "Asia/Hong_Kong"}
     while True:
+        if privacy.blocked(pet_id):
+            await asyncio.sleep(1)
+            continue
         _procs[pet_id] = await asyncio.create_subprocess_exec(
             "ffmpeg", "-hide_banner", "-v", "error",
             "-rtsp_transport", "tcp",
@@ -113,6 +127,8 @@ async def _run_loop(pet_id: str) -> None:
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
+        if privacy.blocked(pet_id):
+            await pause(pet_id)
         await _procs[pet_id].wait()
         # ffmpeg died (go2rtc restart, brief network hiccup) — respawn after
         # a short backoff rather than leaving the buffer silently empty

@@ -10,7 +10,7 @@ http://cat.kelvinp.work {
 	}
 
 	# API endpoints -> uvicorn on 127.0.0.1:8080
-	@api path /status /feed /health /admin/feed /admin/feed-test /admin/wet-food /admin/wet-food-reservation /admin/wet-food-reservation/cancel /admin/cooldown /admin/announcement /admin/auto-feed /admin/fasting /admin/fasting/clear /admin/history /admin/feed-events /admin/feed-event-eaters /recordings /activity /pets/peanut/status /pets/peanut/feed /pets/peanut/activity /pets/peanut/recordings /pets/peanut/admin/*
+	@api path /privacy /admin/privacy/* /camera/ws /camera-peanut/ws /camera-side/ws /status /feed /health /admin/feed /admin/feed-test /admin/wet-food /admin/wet-food-reservation /admin/wet-food-reservation/cancel /admin/cooldown /admin/announcement /admin/auto-feed /admin/fasting /admin/fasting/clear /admin/history /admin/online /admin/feed-events /admin/feed-event-eaters /recordings /activity /pets/peanut/status /pets/peanut/feed /pets/peanut/activity /pets/peanut/recordings /pets/peanut/admin/*
 	handle @api {
 		reverse_proxy 127.0.0.1:8080
 	}
@@ -19,31 +19,18 @@ http://cat.kelvinp.work {
 	# writes directly to disk. /recordings (above) is the JSON list; this is
 	# the actual video bytes.
 	handle_path /clips/* {
+		@published path_regexp published ^/(peanut/)?[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}[.]mp4$
 		root * /opt/catcam-backend/recordings
-		file_server
+		route {
+			file_server @published
+			respond 404
+		}
 	}
 
-	# Live camera -> go2rtc on 127.0.0.1:1984, which pulls the PetKit cam's
-	# WHEP/WebRTC feed from HA and re-serves it over WebSocket+MSE
-	# (/camera/ws?src=petkit_h264) — go2rtc's own HLS output is unusable
-	# here (fixed 2-segment window, can't absorb tunnel latency). /camera/*
-	# maps 1:1 onto go2rtc's /api/*. See the my-homelab skill's catcam
-	# section for the full why.
-	handle_path /camera/* {
-		rewrite * /api{path}
-		reverse_proxy 127.0.0.1:1984
-	}
-	handle_path /camera-peanut/* {
-		rewrite * /api{path}
-		reverse_proxy 127.0.0.1:1985
-	}
-	@sidecam_ws {
-		path /camera-side/ws
-		query src=sidecam
-	}
-	handle @sidecam_ws {
-		rewrite * /api/ws
-		reverse_proxy 127.0.0.1:1986
+	# Only the three fixed WebSocket endpoints go through the privacy gate.
+	@unsupported path /camera/* /camera-peanut/* /camera-side/*
+	handle @unsupported {
+		respond 404
 	}
 
 	# Everything else -> static SvelteKit build (SPA fallback to index.html)
@@ -64,7 +51,7 @@ http://cat-preview.kelvinp.work {
 		format console
 	}
 
-	@api path /status /feed /health /admin/feed /admin/feed-test /admin/wet-food /admin/wet-food-reservation /admin/wet-food-reservation/cancel /admin/cooldown /admin/announcement /admin/auto-feed /admin/fasting /admin/fasting/clear /admin/history /admin/feed-events /admin/feed-event-eaters /recordings /activity /pets/peanut/status /pets/peanut/feed /pets/peanut/activity /pets/peanut/recordings /pets/peanut/admin/*
+	@api path /privacy /admin/privacy/* /camera/ws /camera-peanut/ws /camera-side/ws /status /feed /health /admin/feed /admin/feed-test /admin/wet-food /admin/wet-food-reservation /admin/wet-food-reservation/cancel /admin/cooldown /admin/announcement /admin/auto-feed /admin/fasting /admin/fasting/clear /admin/history /admin/online /admin/feed-events /admin/feed-event-eaters /recordings /activity /pets/peanut/status /pets/peanut/feed /pets/peanut/activity /pets/peanut/recordings /pets/peanut/admin/*
 	handle @api {
 		reverse_proxy 127.0.0.1:8081
 	}
@@ -74,21 +61,9 @@ http://cat-preview.kelvinp.work {
 		file_server
 	}
 
-	handle_path /camera/* {
-		rewrite * /api{path}
-		reverse_proxy 127.0.0.1:1984
-	}
-	handle_path /camera-peanut/* {
-		rewrite * /api{path}
-		reverse_proxy 127.0.0.1:1985
-	}
-	@sidecam_ws {
-		path /camera-side/ws
-		query src=sidecam
-	}
-	handle @sidecam_ws {
-		rewrite * /api/ws
-		reverse_proxy 127.0.0.1:1986
+	@unsupported path /camera/* /camera-peanut/* /camera-side/*
+	handle @unsupported {
+		respond 404
 	}
 
 	handle {

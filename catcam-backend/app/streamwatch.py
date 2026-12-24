@@ -87,7 +87,8 @@ async def _recover(pet_id: str) -> None:
             else:
                 _last_petkit_reload = time.monotonic()
     await asyncio.sleep(25)
-    if buffer.stream_online(pet_id):
+    from . import privacy
+    if privacy.blocked(pet_id) or buffer.stream_online(pet_id):
         log.info("%s stream recovered after PetKit reload; bridge restart skipped", pet_id)
         return
     ok = _restart_go2rtc(pet_id)
@@ -95,6 +96,9 @@ async def _recover(pet_id: str) -> None:
 
 
 async def _check_one(pet_id: str) -> None:
+    from . import privacy
+    if privacy.blocked(pet_id):
+        return
     state = _states[pet_id]
     state.online = buffer.stream_online(pet_id)
     s = get_settings()

@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import autofeed, buffer, db, feedwatch, ha, highlights, presence, recorder, streamwatch, wet_reservation
+from . import privacy, autofeed, buffer, db, feedwatch, ha, highlights, presence, recorder, streamwatch, wet_reservation
 from .config import get_settings
 from .logging_utils import install_sensitive_log_filter
 from .ratelimit import check_ip
@@ -29,6 +29,7 @@ _feed_lock = asyncio.Lock()
 async def lifespan(app: FastAPI):
     s = get_settings()
     db.init_db(s.db_path)
+    privacy.load()
     if s.preview_mode:
         # Preview only runs the scheduler against its isolated DB. It never
         # starts HA polling, video capture, recovery, highlights or Telegram.
@@ -94,6 +95,29 @@ def verify_admin_signature(method: str, path: str, timestamp: str, signature: st
     return hmac.compare_digest(expected, signature)
 
 
+app.websocket("/{camera}/ws")(privacy.relay)
+
+
+@app.get("/privacy")
+async def privacy_status():
+    return JSONResponse(await privacy.public_snapshot(), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/admin/privacy/{camera}/{action}/{revision}")
+async def change_privacy(request: Request, camera: str, action: str, revision: int):
+    if not verify_admin_signature("POST", request.url.path,
+                                  request.headers.get("x-admin-timestamp", ""),
+                                  request.headers.get("x-admin-signature", "")):
+        return JSONResponse({"reason": "unauthorized"}, status_code=403)
+    if camera not in ("roll_roll", "peanut", "sidecam", "all") or action not in ("close", "open"):
+        return JSONResponse({"reason": "invalid"}, status_code=400)
+    async with _feed_lock:
+        if revision != privacy.snapshot()["revision"] or (camera == "sidecam" and privacy.blocked("peanut")):
+            return JSONResponse({"reason": "stale"}, status_code=409)
+        await privacy.update(camera, action == "close")
+        return {"ok": True, **privacy.snapshot()}
+
+
 @app.get("/admin/online")
 async def admin_online(request: Request):
     if not verify_admin_signature(
@@ -121,7 +145,9 @@ async def status(request: Request):
     body["fasting"] = fasting["active"]
     body["fasting_reason"] = fasting["reason"]
     body["cats_away"] = db.cats_away("roll_roll")
-    if body["cats_away"]:
+    if privacy.blocked("roll_roll"):
+        body.update(can_feed=False, reason="privacy")
+    elif body["cats_away"]:
         body["can_feed"] = False
         body["reason"] = "cats_away"
     elif fasting["active"]:
@@ -158,6 +184,8 @@ async def feed(request: Request):
         )
 
     async with _feed_lock:
+        if privacy.blocked("roll_roll"):
+            return JSONResponse({"ok": False, "reason": "privacy"}, status_code=403)
         if db.cats_away("roll_roll"):
             return JSONResponse(status_code=403, content={"ok": False, "reason": "cats_away"})
         last = db.get_last_fed_at()
@@ -220,7 +248,9 @@ async def peanut_status(request: Request):
     body["fasting"] = fasting["active"]
     body["fasting_reason"] = fasting["reason"]
     body["cats_away"] = db.cats_away("peanut")
-    if body["cats_away"]:
+    if privacy.blocked("peanut"):
+        body.update(can_feed=False, reason="privacy")
+    elif body["cats_away"]:
         body["can_feed"] = False
         body["reason"] = "cats_away"
     elif fasting["active"]:
@@ -243,6 +273,8 @@ async def peanut_feed(request: Request):
                                                       "message": "撳得太密啦，唞一唞先"})
     async with _feed_lock:
         s = get_settings()
+        if privacy.blocked("peanut"):
+            return JSONResponse({"ok": False, "reason": "privacy"}, status_code=403)
         if db.cats_away("peanut"):
             return JSONResponse(status_code=403, content={"ok": False, "reason": "cats_away"})
         st = build_status(db.get_last_fed_at("peanut"), "peanut")

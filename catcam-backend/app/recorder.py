@@ -5,7 +5,8 @@ from pathlib import Path
 
 import httpx
 
-from . import buffer, db, notify
+from . import buffer, db, notify, privacy
+from tempfile import TemporaryDirectory
 from .config import get_settings
 from .scheduling import tz
 
@@ -86,11 +87,42 @@ async def _record_clip(
     s = get_settings()
     final_path = recordings_dir(pet_id) / (when.strftime(FILENAME_FMT) + ".mp4")
 
+    stamp = privacy.changed(pet_id)
+    # Never publish a pre-roll overlapping the private interval, even after restart.
+    if not privacy.blocked(pet_id) and when.timestamp() - s.pre_roll_seconds > stamp:
+        with TemporaryDirectory(dir=final_path.parent) as stage:
+            candidate = Path(stage) / final_path.name
+            await _capture(when, pet_id, candidate, s, stamp)
+            if candidate.exists() and not privacy.blocked(pet_id) and privacy.changed(pet_id) == stamp:
+                candidate.replace(final_path)
+
+    clip_name: str | None = None
+    if final_path.exists():
+        # phase 2 of the activity feed — attach the finished clip to the "fed"
+        # event already logged at detection time in _poll_loop
+        clip_name = f"peanut/{final_path.name}" if pet_id == "peanut" else final_path.name
+        db.set_feed_event_clip(when, clip_name, datetime.now(tz()), pet_id)
+        _cleanup_old()
+    else:
+        logger.warning("recorder: no clip produced for trigger at %s", when)
+
+    # Telegram alerts are sent after recording so every successful message
+    # carries a ready-to-play clip. Visitor alerts include IP/country; an
+    # auto-feed alert deliberately has no IP because no visitor triggered it.
+    if visitor and get_settings().notify_visitor_feeds:
+        await _notify_visitor_feed(when, visitor, clip_name, pet_id)
+    elif source == "auto" and get_settings().notify_auto_feeds:
+        await _notify_auto_feed(when, clip_name, pet_id, auto_window)
+
+
+async def _capture(when, pet_id, final_path, s, stamp):
     # wait for the 24/7 ring buffer to actually have footage past `when` —
     # the pre-roll segments covering before `when` already exist by now,
     # it's the post-roll ones we have to wait for
     await asyncio.sleep(s.post_roll_seconds)
 
+    if privacy.blocked(pet_id) or privacy.changed(pet_id) != stamp:
+        return
     splice_start = when - timedelta(seconds=s.pre_roll_seconds)
     splice_end = when + timedelta(seconds=s.post_roll_seconds)
     segments = buffer.segments_covering(splice_start, splice_end, pet_id)
@@ -115,8 +147,8 @@ async def _record_clip(
         offset = max(0.0, (splice_start - first_stamp).total_seconds())
         duration = s.pre_roll_seconds + s.post_roll_seconds
 
-        list_path = recordings_dir(pet_id) / f".{final_path.name}.txt"
-        concat_raw = recordings_dir(pet_id) / f".{final_path.name}.raw.mp4"
+        list_path = final_path.parent / f".{final_path.name}.txt"
+        concat_raw = final_path.parent / f".{final_path.name}.raw.mp4"
         list_path.write_text("".join(f"file '{p.resolve()}'\n" for p in segments))
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -139,27 +171,9 @@ async def _record_clip(
             list_path.unlink(missing_ok=True)
             concat_raw.unlink(missing_ok=True)
 
-    clip_name: str | None = None
-    if final_path.exists():
-        # phase 2 of the activity feed — attach the finished clip to the "fed"
-        # event already logged at detection time in _poll_loop
-        clip_name = f"peanut/{final_path.name}" if pet_id == "peanut" else final_path.name
-        db.set_feed_event_clip(when, clip_name, datetime.now(tz()), pet_id)
-        _cleanup_old()
-    else:
-        logger.warning("recorder: no clip produced for trigger at %s", when)
-
-    # Telegram alerts are sent after recording so every successful message
-    # carries a ready-to-play clip. Visitor alerts include IP/country; an
-    # auto-feed alert deliberately has no IP because no visitor triggered it.
-    if visitor and get_settings().notify_visitor_feeds:
-        await _notify_visitor_feed(when, visitor, clip_name, pet_id)
-    elif source == "auto" and get_settings().notify_auto_feeds:
-        await _notify_auto_feed(when, clip_name, pet_id, auto_window)
-
-
 async def _record_clip_live_export(final_path: Path, seconds: int,
                                    pet_id: str = "roll_roll") -> None:
+    stamp = privacy.changed(pet_id)
     raw_path = final_path.with_suffix(".part")
     stream = "peanut_h264" if pet_id == "peanut" else "petkit_h264"
     api_port = 1985 if pet_id == "peanut" else 1984
@@ -173,6 +187,8 @@ async def _record_clip_live_export(final_path: Path, seconds: int,
                     return
                 with open(raw_path, "wb") as f:
                     async for chunk in resp.aiter_bytes():
+                        if privacy.blocked(pet_id) or privacy.changed(pet_id) != stamp:
+                            return
                         f.write(chunk)
     except httpx.RequestError as e:
         logger.warning("recorder: live export request to %s failed: %s", stream, e)

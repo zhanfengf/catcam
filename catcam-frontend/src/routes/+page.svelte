@@ -1,4 +1,7 @@
 <script>
+  import PrivacyScreen from '$lib/PrivacyScreen.svelte';
+  import PrivacyControls from '$lib/PrivacyControls.svelte';
+  import { cameraPrivacy, setCameraPrivacy } from '$lib/api.js';
   import AwayButton from '$lib/AwayButton.svelte';
   import { onMount, onDestroy, afterUpdate, tick } from 'svelte';
   import '../app.css';
@@ -1306,6 +1309,40 @@
             ? t.streamOffline
             : `${t.feedBtnReady} ${fmt(localSecs, t)}`.trim();
 
+  let privacy = null;
+  let privacyTimer, privacyBusy = false, privacyRequest = 0;
+
+  async function syncPrivacy() {
+    const id = ++privacyRequest;
+    try {
+      const next = await cameraPrivacy();
+      if (id !== privacyRequest || (next.revision === privacy?.revision && next.liveRevision === privacy?.liveRevision)) return;
+      if (!Number.isInteger(next.revision) || ['peanut','sidecam','roll_roll'].some(k => typeof next[k] !== 'boolean')) throw Error();
+      privacy = next;
+      await tick();
+      initCamera();
+      refresh();
+    } catch {
+      if (id === privacyRequest) privacy = null;
+    }
+  }
+
+  async function changePrivacy(key, close, name) {
+    if (!privacy || privacyBusy) return;
+    if (!close && !confirm(lang === 'zh' ? '確認恢復公開直播？ ' + name : 'Resume public video? ' + name)) return;
+    privacyBusy = true;
+    try {
+      const {httpOk, data} = await setCameraPrivacy(adminToken,key,close,privacy.revision);
+      if (!httpOk || !data.ok) throw Error();
+      await syncPrivacy();
+      if (!privacy || privacy.revision !== data.revision) throw Error();
+      showToast('ok', name + (close ? (lang === 'zh' ? ' 已開啟私隱模式' : ' hidden') : (lang === 'zh' ? ' 已解除私隱模式' : ' resumed')));
+    } catch {
+      showToast('err', lang === 'zh' ? '未能確認私隱狀態，請重新檢查' : 'Privacy unconfirmed. Check again.');
+      await syncPrivacy();
+    } finally { privacyBusy = false; }
+  }
+
   function configureCamera(el, src) {
     if (!el) return;
     if (!customElements.get('video-rtc')) {
@@ -1314,7 +1351,7 @@
     // webrtc/mjpeg dropped: webrtc media can't cross the Cloudflare Tunnel
     // (HTTP-only), and go2rtc's HLS here is a fixed 2-segment window that
     // can't absorb tunnel latency. mse (WebSocket) is what actually works.
-    el.mode = 'mse,hls';
+    el.mode = 'mse';
     // iOS Safari's ManagedMediaSource stays suspended (black frame, no error)
     // unless the video element has autoplay+muted — go2rtc's component doesn't
     // set these itself. Apple's own MMS reference code sets both explicitly.
@@ -1327,6 +1364,10 @@
     // High L5.1) — desktop ignores the mismatch, iOS Safari's MSE doesn't.
     // petkit_h264 is a clean ffmpeg re-encode, self-consistent, iOS-safe.
     el.src = src;
+    if (el.ws && !el.ws.privacyChecked) {
+      el.ws.privacyChecked = true;
+      el.ws.addEventListener('close', () => { if (el.isConnected) syncPrivacy(); });
+    }
   }
 
   function initCamera() {
@@ -1401,7 +1442,9 @@
         offlineRefreshTick = 0;
       }
     }, 1000);
-    tick().then(initCamera);
+    syncPrivacy();
+    privacyTimer = setInterval(syncPrivacy, 6000);
+    document.addEventListener('visibilitychange', syncPrivacy);
     cameraCheckTimer = setInterval(checkCameraConnection, 3000);
   });
 
@@ -1409,6 +1452,8 @@
     document.documentElement.classList.remove('christmas-theme');
     document.removeEventListener('visibilitychange', refreshChristmasTheme);
     document.removeEventListener('visibilitychange', handlePresenceVisibilityChange);
+    clearInterval(privacyTimer);
+    document.removeEventListener('visibilitychange', syncPrivacy);
     clearInterval(themeTimer);
     document.removeEventListener('click', startMusicOnFirstInteraction, true);
     document.removeEventListener('visibilitychange', handleMusicVisibilityChange);
@@ -1432,7 +1477,7 @@
 </svelte:head>
 
 <main>
-  {#if christmasTheme}<Snowfall />{/if}
+  {#if christmasTheme && privacy && !privacy.peanut && !privacy.roll_roll && !privacy.sidecam}<Snowfall />{/if}
   <audio
     bind:this={musicEl}
     src={christmasTheme ? '/music/city-winter-10-percent.mp3' : '/music/warm-memory-10-percent.mp3'}
@@ -1493,6 +1538,9 @@
       <div class="overview-grid">
         <div class="overview-item">
           <button class="overview-card" type="button" on:click={() => switchPet('peanut')} aria-label={t.openCamera(t.cameraUpstairs)}>
+        {#if privacy?.peanut !== false}
+          <PrivacyScreen active={privacy?.peanut} label={t.cameraUpstairs} {lang} />
+        {:else}
             <video-rtc class="stage-cam" bind:this={overviewPeanutRtcEl}></video-rtc>
             {#if overviewStatus.peanut?.cats_away}
               <img class="fasting-overlay overview-fasting-overlay" src="/cats-away-overlay.png" alt={t.awayTitle} />
@@ -1503,16 +1551,27 @@
             <span class="camera-feed-count">{t.cameraFeedCount('peanut', activityCounts.peanut)}</span>
             <span class:offline={!overviewConnected.peanut} class="overview-live">● {overviewConnected.peanut ? t.live : t.liveOffline}</span>
             <span class="sidecam-pip" aria-label={sideCameraConnected ? t.sideCamera : t.sideCameraOffline}>
+              {#if privacy?.sidecam}
+              <PrivacyScreen active={true} {lang} />
+            {:else}
               <video-rtc class="sidecam-video" bind:this={overviewSideRtcEl}></video-rtc>
               {#if !sideCameraConnected}<span class="sidecam-label">{t.liveOffline}</span>{/if}
+            {/if}
             </span>
+          {/if}
           </button>
+          {#if privacy?.peanut === false}
           <button class="overview-feed-btn upstairs-feed" type="button" aria-describedby="overview-upstairs-name" class:ready={overviewStatus.peanut?.can_feed} disabled={feeding || !overviewStatus.peanut?.can_feed} on:click={() => onOverviewFeed('peanut')}>
             {overviewFeedLabel('peanut', t, overviewSecs.peanut, overviewStatus.peanut, overviewFeeding)}
           </button>
+        {/if}
+
         </div>
         <div class="overview-item">
           <button class="overview-card" type="button" on:click={() => switchPet('roll_roll')} aria-label={t.openCamera(t.cameraDownstairs)}>
+        {#if privacy?.roll_roll !== false}
+          <PrivacyScreen active={privacy?.roll_roll} label={t.cameraDownstairs} {lang} />
+        {:else}
             <video-rtc class="stage-cam" bind:this={overviewRollRtcEl}></video-rtc>
             {#if overviewStatus.roll_roll?.cats_away}
               <img class="fasting-overlay overview-fasting-overlay" src="/cats-away-overlay.png" alt={t.awayTitle} />
@@ -1522,10 +1581,14 @@
             <span class="overview-name" id="overview-downstairs-name">{t.cameraDownstairs}</span>
             <span class="camera-feed-count">{t.cameraFeedCount('roll_roll', activityCounts.roll_roll)}</span>
             <span class:offline={!overviewConnected.roll_roll} class="overview-live">● {overviewConnected.roll_roll ? t.live : t.liveOffline}</span>
+          {/if}
           </button>
+          {#if privacy?.roll_roll === false}
           <button class="overview-feed-btn" type="button" aria-describedby="overview-downstairs-name" class:ready={overviewStatus.roll_roll?.can_feed} disabled={feeding || !overviewStatus.roll_roll?.can_feed} on:click={() => onOverviewFeed('roll_roll')}>
             {overviewFeedLabel('roll_roll', t, overviewSecs.roll_roll, overviewStatus.roll_roll, overviewFeeding)}
           </button>
+        {/if}
+
         </div>
       </div>
       {#if overviewStatus.roll_roll}
@@ -1588,6 +1651,7 @@
       </div>
     </aside>
     {#if adminToken}
+      <PrivacyControls preview={status?.preview_mode} state={privacy} {lang} busy={privacyBusy} change={changePrivacy} {selectedPet} />
       <div class="overview-admin-grid">
         <OverviewAdminPanel pet="peanut" token={adminToken} status={overviewStatus.peanut} {t} revision={overviewAdminRevision} onRefresh={() => Promise.all([refresh(), loadActivity()])} onToast={showToast} onLock={lockAdmin} />
         <OverviewAdminPanel pet="roll_roll" token={adminToken} status={overviewStatus.roll_roll} {t} revision={overviewAdminRevision} onRefresh={() => Promise.all([refresh(), loadActivity()])} onToast={showToast} onLock={lockAdmin} />
@@ -1637,13 +1701,20 @@
   <div class="live-layout">
     <div class="live-main">
       <section class="stage">
+        {#if privacy?.[selectedPet] !== false}
+          <PrivacyScreen active={privacy?.[selectedPet]} label={selectedPet === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs} {lang} />
+        {:else}
         {#key selectedPet}
           <video-rtc class="stage-cam" bind:this={videoRtcEl}></video-rtc>
         {/key}
         {#if selectedPet === 'peanut'}
           <div class="sidecam-pip" aria-label={sideCameraConnected ? t.sideCamera : t.sideCameraOffline}>
-            <video-rtc class="sidecam-video" bind:this={sideRtcEl}></video-rtc>
+            {#if privacy?.sidecam}
+              <PrivacyScreen active={true} {lang} />
+            {:else}
+              <video-rtc class="sidecam-video" bind:this={sideRtcEl}></video-rtc>
             {#if !sideCameraConnected}<span class="sidecam-label">{t.liveOffline}</span>{/if}
+            {/if}
           </div>
         {/if}
         <button class="music-control" type="button" on:click={toggleMusic} aria-label={musicPlaying ? t.musicPause : t.musicPlay} title={musicPlaying ? t.musicPause : t.musicPlay} aria-pressed={musicPlaying}>
@@ -1673,6 +1744,8 @@
         >
           {btnLabel}
         </button>
+
+        {/if}
       </section>
 
       <section class="action">
@@ -1737,6 +1810,7 @@
 
   {#if adminToken && selectedPet !== null}
     <section class="admin-panel">
+      <PrivacyControls preview={status?.preview_mode} state={privacy} {lang} busy={privacyBusy} change={changePrivacy} {selectedPet} />
       <h2>{selectedPet === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs} · Admin</h2>
       <div class="admin-stats">
         <div class:unavailable={onlineCount === null} class="stat online-stat" role="status" aria-live="polite">
