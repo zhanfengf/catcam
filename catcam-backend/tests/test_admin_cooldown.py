@@ -467,6 +467,7 @@ class AdminEndpointTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main, "check_ip", return_value=True),
             patch.object(main, "get_settings", return_value=settings),
             patch.object(main.db, "get_last_fed_at", side_effect=[None, fed_at]),
+            patch.object(main.db, "cats_away", return_value=False),
             patch.object(main.db, "get_fasting", return_value={"active": False, "reason": ""}),
             patch.object(main, "build_status", side_effect=[ready, cooldown]),
             patch.object(main, "now", return_value=fed_at),

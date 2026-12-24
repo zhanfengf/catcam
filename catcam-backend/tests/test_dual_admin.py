@@ -49,6 +49,26 @@ class DualAdminTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(build_status(None)["reason"], "wet_food_reserved")
             self.assertEqual(build_status(None, "peanut")["reason"], "wet_food_reserved")
 
+    async def test_away_pauses_only_selected_feeder_and_preserves_fasting(self):
+        at = datetime(2026, 11, 3, 18, 30, tzinfo=HKT)
+        settings = SimpleNamespace(preview_mode=True, peanut_feed_portions=1, feed_amount=10)
+        for pet in ("peanut", "roll_roll"):
+            db.set_auto_feed_windows(["18:00-18:30"], pet)
+        db.set_cats_away("roll_roll", True)
+        with patch.object(autofeed, "now", return_value=at), patch.object(autofeed, "get_settings", return_value=settings):
+            await autofeed._check_once_locked("roll_roll")
+            await autofeed._check_once_locked("peanut")
+            self.assertIsNone(db.get_last_fed_at("roll_roll"))
+            self.assertEqual(db.get_last_fed_at("peanut"), at)
+            db.set_fasting(True, "vet", "roll_roll")
+            db.set_cats_away("roll_roll", False)
+            await autofeed._check_once_locked("roll_roll")
+            self.assertIsNone(db.get_last_fed_at("roll_roll"))
+            self.assertEqual(db.get_fasting(), {"active": True, "reason": "vet"})
+            db.set_fasting(False)
+            await autofeed._check_once_locked("roll_roll")
+            self.assertEqual(db.get_last_fed_at("roll_roll"), at)
+
     async def test_auto_feed_for_peanut_updates_only_peanut(self):
         at = datetime(2026, 11, 3, 18, 30, tzinfo=HKT)
         db.set_auto_feed_windows(["18:00-18:30"], "peanut")

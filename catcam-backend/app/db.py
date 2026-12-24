@@ -257,6 +257,14 @@ def _pet_state_key(key: str, pet_id: str) -> str:
     return key if pet_id == "roll_roll" else f"{key}_{pet_id}"
 
 
+def cats_away(pet_id: str) -> bool:
+    return _get_state(_pet_state_key("cats_away", pet_id), "0") == "1"
+
+
+def set_cats_away(pet_id: str, active: bool) -> None:
+    _set_state(_pet_state_key("cats_away", pet_id), "1" if active else "0")
+
+
 def get_fasting(pet_id: str = "roll_roll") -> dict:
     try:
         data = json.loads(_get_state(_pet_state_key("fasting", pet_id), '{"active": false, "reason": ""}'))

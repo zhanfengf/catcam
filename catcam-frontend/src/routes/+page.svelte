@@ -1,4 +1,5 @@
 <script>
+  import AwayButton from '$lib/AwayButton.svelte';
   import { onMount, onDestroy, afterUpdate, tick } from 'svelte';
   import '../app.css';
   import { getStatus, feed, adminFeed, adminFeedTest, adminWetFood, adminGetWetReservation, adminSaveWetReservation, adminCancelWetReservation, adminSetAnnouncement, adminSetCooldown, adminSetAutoFeed, adminSetFasting, adminClearFasting, adminHistory, adminOnlineCount, adminFeedEvents, adminSetFeedEventEaters, getRecordings, getActivity } from '$lib/api.js';
@@ -77,6 +78,10 @@
       fastingBtn: '🍽️ Roll Roll 節食緊，暫時唔餵得',
       peanutFastingBtn: '🍽️ 花生節食緊，暫時唔餵得',
       fastingSectionTitle: '🍽️ 節食模式',
+      awayTitle: '🚪 貓在別房',
+      awayClear: '解除「貓在別房」',
+      awayOn: '已開啟「貓在別房」',
+      awayOff: '已解除「貓在別房」',
       fastingStartBtn: '開始節食',
       fastingStarting: '設定緊…',
       fastingStarted: '節食模式已開啟！🍽️',
@@ -250,6 +255,10 @@
       fastingBtn: '🍽️ Roll Roll is fasting — feeding paused',
       peanutFastingBtn: '🍽️ Peanut is fasting — feeding paused',
       fastingSectionTitle: '🍽️ Fasting Mode',
+      awayTitle: '🚪 Cats in another room',
+      awayClear: 'Clear away mode',
+      awayOn: 'Away mode on',
+      awayOff: 'Away mode off',
       fastingStartBtn: 'Start Fasting',
       fastingStarting: 'Setting…',
       fastingStarted: 'Fasting mode on! 🍽️',
@@ -656,6 +665,7 @@
     if (!st) return tr.activityLoading;
     if (pendingPet === pet) return tr.feedBtnFeeding;
     if (st.can_feed) return name;
+    if (st.cats_away) return tr.awayTitle;
     if (st.reason === 'fasting') return pet === 'peanut' ? tr.peanutFastingBtn : tr.fastingBtn;
     if (st.reason === 'wet_food_reserved') return pet === 'peanut' ? tr.peanutWetReservationBlocked : tr.wetReservationBlocked;
     if (st.reason === 'ha_offline') return tr.feederOffline;
@@ -1281,6 +1291,7 @@
     ? t.feedBtnFeeding
     : canFeed
       ? t.feedBtnReady
+      : status?.cats_away ? t.awayTitle
       : status?.reason === 'fasting'
         ? selectedPet === 'peanut' ? t.peanutFastingBtn : t.fastingBtn
         : status?.reason === 'wet_food_reserved'
@@ -1481,7 +1492,9 @@
         <div class="overview-item">
           <button class="overview-card" type="button" on:click={() => switchPet('peanut')} aria-label={t.openCamera(t.cameraUpstairs)}>
             <video-rtc class="stage-cam" bind:this={overviewPeanutRtcEl}></video-rtc>
-            {#if overviewStatus.peanut?.fasting}
+            {#if overviewStatus.peanut?.cats_away}
+              <img class="fasting-overlay overview-fasting-overlay" src="/cats-away-overlay.png" alt={t.awayTitle} />
+            {:else if overviewStatus.peanut?.fasting}
               <img class="fasting-overlay overview-fasting-overlay" src="/fasting-overlay.jpg" alt={t.peanutFastingBtn} />
             {/if}
             <span class="overview-name" id="overview-upstairs-name">{t.cameraUpstairs}</span>
@@ -1499,7 +1512,9 @@
         <div class="overview-item">
           <button class="overview-card" type="button" on:click={() => switchPet('roll_roll')} aria-label={t.openCamera(t.cameraDownstairs)}>
             <video-rtc class="stage-cam" bind:this={overviewRollRtcEl}></video-rtc>
-            {#if overviewStatus.roll_roll?.fasting}
+            {#if overviewStatus.roll_roll?.cats_away}
+              <img class="fasting-overlay overview-fasting-overlay" src="/cats-away-overlay.png" alt={t.awayTitle} />
+            {:else if overviewStatus.roll_roll?.fasting}
               <img class="fasting-overlay overview-fasting-overlay" src="/fasting-overlay.jpg" alt={t.fastingBtn} />
             {/if}
             <span class="overview-name" id="overview-downstairs-name">{t.cameraDownstairs}</span>
@@ -1565,8 +1580,8 @@
     </aside>
     {#if adminToken}
       <div class="overview-admin-grid">
-        <OverviewAdminPanel pet="peanut" token={adminToken} status={overviewStatus.peanut} {t} revision={overviewAdminRevision} onRefresh={() => { refresh(); loadActivity(); }} onToast={showToast} onLock={lockAdmin} />
-        <OverviewAdminPanel pet="roll_roll" token={adminToken} status={overviewStatus.roll_roll} {t} revision={overviewAdminRevision} onRefresh={() => { refresh(); loadActivity(); }} onToast={showToast} onLock={lockAdmin} />
+        <OverviewAdminPanel pet="peanut" token={adminToken} status={overviewStatus.peanut} {t} revision={overviewAdminRevision} onRefresh={() => Promise.all([refresh(), loadActivity()])} onToast={showToast} onLock={lockAdmin} />
+        <OverviewAdminPanel pet="roll_roll" token={adminToken} status={overviewStatus.roll_roll} {t} revision={overviewAdminRevision} onRefresh={() => Promise.all([refresh(), loadActivity()])} onToast={showToast} onLock={lockAdmin} />
       </div>
       <section class="admin-panel overview-global-admin" aria-label={t.siteSettings}>
         <h2>{t.siteSettings}</h2>
@@ -1636,7 +1651,9 @@
         <button class="stage-refresh" on:click={refreshCamera} aria-label={t.refreshLabel}>↻</button>
         <span class="camera-feed-count stage-feed-count">{t.cameraFeedCount(selectedPet, activityCounts[selectedPet])}</span>
         <div class="stage-watermark" class:with-sidecam={selectedPet === 'peanut'}>cat.kelvinp.work</div>
-        {#if status?.fasting}
+        {#if status?.cats_away}
+          <img class="fasting-overlay" src="/cats-away-overlay.png" alt={t.awayTitle} />
+        {:else if status?.fasting}
           <img class="fasting-overlay" src="/fasting-overlay.jpg" alt={selectedPet === 'peanut' ? t.peanutFastingBtn : t.fastingBtn} />
         {/if}
         <button
@@ -1913,6 +1930,9 @@
         </button>
       </div>
 
+      <AwayButton pet={selectedPet} token={adminToken} {status} {t} onRefresh={refresh}
+        onToast={showToast} onLock={lockAdmin} disabled={startingFasting || clearingFasting} />
+
       <div class="history">
         <div class="history-head">
           <div class="history-title">{t.historyTitle}</div>
@@ -1981,7 +2001,7 @@
   {/if}
 </main>
 
-{#if showAnnouncement}
+{#if showAnnouncement && status?.announcement}
   <!-- svelte-ignore a11y-click-events-have-key-events -->
   <!-- svelte-ignore a11y-no-static-element-interactions -->
   <div class="modal-backdrop" role="presentation" on:click={dismissAnnouncement}>

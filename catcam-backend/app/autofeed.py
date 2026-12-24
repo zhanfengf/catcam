@@ -131,7 +131,7 @@ async def _check_once_locked(pet_id: str = "roll_roll") -> None:
     windows = db.get_auto_feed_windows(pet_id)
     if not windows:
         return
-    if db.get_fasting(pet_id)["active"]:
+    if db.cats_away(pet_id) or db.get_fasting(pet_id)["active"]:
         # admin-initiated fast pauses the auto-feed safety net too — it'd
         # otherwise dispense regardless, defeating the point of fasting mode.
         # Windows are deliberately left unhandled (not marked done) so that

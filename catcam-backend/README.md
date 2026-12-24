@@ -35,6 +35,13 @@ DB 建立模擬 `feed_log`／`feed_event`，永遠不呼叫 `ha.dispense()`。`/
 `preview_mode: true` 供 Frontend 顯示永久警告；`/admin/history` 亦只讀 Preview
 事件。Production 預設 `PREVIEW_MODE=false`，行為維持不變。
 
+### 貓在別房（Preview 及正式版）
+
+- [x] 雙鏡頭與單鏡頭 Admin 均可逐層切換。使用簽署的 `PATCH /admin/fasting` 或 `PATCH /pets/peanut/admin/fasting`，傳入 `{"cats_away":true}` 開啟，傳入 `false` 解除。樓下與樓上分別用 `state` 的 `cats_away`、`cats_away_peanut`，與原有禁食狀態獨立。
+- [x] 開啟後顯示通用提示圖，保留直播，訪客餵食回傳 403，自動出糧暫停。解除後仍遵守禁食與原有倒數，60 分鐘寬限期內可能補餵。Admin 手動操作仍可使用。
+- [x] 390 px 驗證兩層開啟、切換鏡頭及解除。修正切換時公告讀取空狀態引致畫面停止更新的問題。
+- [x] 2026-12-24 已部署正式版。兩層直播在線，兩個開關預設關閉。部署前後 `feed_event`、`feed_log`、`state` 內容一致。
+
 ## API 路徑
 
 | 方法 | 路徑 | 用途 |

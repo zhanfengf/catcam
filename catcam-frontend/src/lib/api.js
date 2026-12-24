@@ -206,6 +206,27 @@ export async function adminSetAutoFeed(token, windows, petId = 'roll_roll') {
   return { httpOk: r.ok, status: r.status, data };
 }
 
+export async function adminSetCatsAway(token, active, petId) {
+  const path = `${petPath(petId)}/admin/fasting`;
+  const { timestamp, signature } = await signAdminRequest(token, 'PATCH', path);
+  const r = await fetch(`${API_BASE}${path}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Timestamp': timestamp,
+      'X-Admin-Signature': signature
+    },
+    body: JSON.stringify({ cats_away: active })
+  });
+  let data = {};
+  try {
+    data = await r.json();
+  } catch (e) {
+
+  }
+  return { httpOk: r.ok, status: r.status, data };
+}
+
 export async function adminSetFasting(token, reason, petId = 'roll_roll') {
   const path = `${petPath(petId)}/admin/fasting`;
   const { timestamp, signature } = await signAdminRequest(token, 'POST', path);

@@ -1,4 +1,5 @@
 <script>
+  import AwayButton from '$lib/AwayButton.svelte';
   import { onMount } from 'svelte';
   import {
     adminFeed, adminFeedTest, adminWetFood, adminGetWetReservation,
@@ -269,6 +270,8 @@
       <button disabled={!!busy} on:click={() => setFasting(false)}>{t.fastingClearBtn}</button>
     </div>
   </details>
+
+  <AwayButton overview {pet} {token} {status} {t} {onRefresh} {onToast} {onLock} disabled={!!busy} />
 
   <details class="group">
     <summary>{t.historyTitle}</summary>

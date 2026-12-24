@@ -63,7 +63,7 @@ _settings = get_settings()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.cors_list,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["*"],
 )
 
@@ -120,7 +120,11 @@ async def status(request: Request):
     fasting = db.get_fasting()
     body["fasting"] = fasting["active"]
     body["fasting_reason"] = fasting["reason"]
-    if fasting["active"]:
+    body["cats_away"] = db.cats_away("roll_roll")
+    if body["cats_away"]:
+        body["can_feed"] = False
+        body["reason"] = "cats_away"
+    elif fasting["active"]:
         # admin-initiated fast overrides every other reason — it's a
         # deliberate decision, not an outage, so a visitor should see "Roll
         # Roll is on a diet" rather than an unrelated ha_offline/stream_offline
@@ -154,6 +158,8 @@ async def feed(request: Request):
         )
 
     async with _feed_lock:
+        if db.cats_away("roll_roll"):
+            return JSONResponse(status_code=403, content={"ok": False, "reason": "cats_away"})
         last = db.get_last_fed_at()
         st = build_status(last)
         if db.get_fasting()["active"]:
@@ -213,7 +219,11 @@ async def peanut_status(request: Request):
     fasting = db.get_fasting("peanut")
     body["fasting"] = fasting["active"]
     body["fasting_reason"] = fasting["reason"]
-    if fasting["active"]:
+    body["cats_away"] = db.cats_away("peanut")
+    if body["cats_away"]:
+        body["can_feed"] = False
+        body["reason"] = "cats_away"
+    elif fasting["active"]:
         body["can_feed"] = False
         body["reason"] = "fasting"
     elif not body["ha_online"]:
@@ -233,6 +243,8 @@ async def peanut_feed(request: Request):
                                                       "message": "撳得太密啦，唞一唞先"})
     async with _feed_lock:
         s = get_settings()
+        if db.cats_away("peanut"):
+            return JSONResponse(status_code=403, content={"ok": False, "reason": "cats_away"})
         st = build_status(db.get_last_fed_at("peanut"), "peanut")
         if not st["can_feed"]:
             code = 403 if st["reason"] in ("outside_hours", "wet_food_reserved") else 429
@@ -567,6 +579,26 @@ async def admin_set_announcement(request: Request):
     db.set_announcement(text, now())
 
     return {"ok": True, "announcement": text}
+
+
+@app.patch("/admin/fasting")
+@app.patch("/pets/peanut/admin/fasting")
+async def admin_cats_away(request: Request):
+    path = request.url.path
+    if not verify_admin_signature("PATCH", path,
+                                  request.headers.get("x-admin-timestamp", ""),
+                                  request.headers.get("x-admin-signature", "")):
+        return JSONResponse(status_code=403, content={"ok": False, "reason": "unauthorized"})
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or type(body.get("cats_away")) is not bool:
+        return JSONResponse(status_code=422, content={"ok": False, "reason": "invalid_cats_away"})
+    pet = "peanut" if path == "/pets/peanut/admin/fasting" else "roll_roll"
+    async with _feed_lock, autofeed.scheduler_lock():
+        db.set_cats_away(pet, body["cats_away"])
+    return {"ok": True, "pet_id": pet, "cats_away": body["cats_away"]}
 
 
 @app.post("/admin/fasting")
