@@ -83,3 +83,87 @@ class CameraPrivacyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status["liveRevision"], 8)
             self.assertEqual(privacy.upstream_url("camera-side", 1986, "sidecam"),
                              "ws://127.0.0.1:8080/camera-side/ws?src=sidecam")
+
+    def window(self, key="peanut", start="23:00", end="07:00", days=None):
+        return dict(camera=key, start=start, end=end, enabled=True,
+                    days=[6] if days is None else days)
+
+    def test_sunday_crosses_week_boundary(self):
+        rows = [self.window()]
+        for instant, active in [("2026-12-27T14:59:59", False),
+                                ("2026-12-27T15:00:00", True),
+                                ("2026-12-27T16:00:00", True),
+                                ("2026-12-27T22:59:59", True),
+                                ("2026-12-27T23:00:00", False),
+                                ("2026-12-28T15:00:00", False)]:
+            utc = datetime.fromisoformat(instant).replace(tzinfo=timezone.utc)
+            self.assertEqual(privacy.active_cameras(rows, utc), ["peanut"] if active else [])
+
+    def test_schedule_validation(self):
+        for row in [self.window("missing"), self.window(days=[]), self.window(days=[True]),
+                    self.window(days=[7]), self.window(start="00:60"),
+                    self.window(end="24:00"), self.window(start="07:00")]:
+            with self.assertRaises(ValueError):
+                privacy.validate_schedule([row])
+
+    async def test_overlap_no_gap_and_restart_manual_priority(self):
+        with patch.object(privacy, "datetime") as clock:
+            def at(stamp):
+                clock.now.return_value = datetime.fromisoformat(stamp + "+08:00")
+            at("2026-12-27T22:59")
+            await privacy.save_schedule([self.window(), self.window("all","06:00","08:00",[0])])
+            self.assertFalse(privacy.blocked("peanut"))
+            at("2026-12-27T23:00")
+            self.assertTrue(privacy.blocked("peanut"))
+            await privacy.reconcile()
+            self.assertTrue(privacy.blocked("sidecam"))
+            self.assertFalse(privacy.blocked("roll_roll"))
+            await privacy.update("peanut", True)
+            at("2026-12-28T06:00")
+            privacy.load()
+            await privacy.reconcile()
+            self.assertTrue(privacy.blocked("roll_roll"))
+            at("2026-12-28T07:00")
+            await privacy.reconcile()
+            self.assertTrue(privacy.blocked("peanut"))
+            at("2026-12-28T08:00")
+            privacy.load()
+            await privacy.reconcile()
+            self.assertFalse(privacy.blocked("roll_roll"))
+            self.assertTrue(privacy.blocked("peanut"))
+            self.assertTrue(privacy.blocked("sidecam"))
+            await privacy.update("peanut", False)
+            self.assertFalse(privacy.blocked("peanut"))
+
+    async def test_manual_release_does_not_cancel_auto(self):
+        with patch.object(privacy, "datetime") as clock:
+            clock.now.return_value = datetime(2026,12,27,23,30,tzinfo=privacy.HK)
+            await privacy.update("all",True)
+            await privacy.save_schedule([self.window("sidecam")])
+            await privacy.update("all",False)
+            self.assertFalse(privacy.blocked("peanut"))
+            self.assertTrue(privacy.blocked("sidecam"))
+            await privacy.save_schedule([{**self.window("sidecam"), "enabled":False}])
+            self.assertFalse(privacy.blocked("sidecam"))
+
+    async def test_signed_schedule_hidden_from_public_and_conflicts(self):
+        import hashlib
+        import hmac
+        import json
+        import time
+        client = TestClient(main.app)
+        path = "/admin/privacy/schedule"
+        body = json.dumps([self.window()]).encode()
+        def headers(method, route):
+            ts = str(int(time.time()))
+            msg = f"{method}:{route}:{ts}".encode()
+            return {"x-admin-timestamp": ts, "x-admin-signature": hmac.new(b"dummy",msg,hashlib.sha256).hexdigest()}
+        with patch.object(main,"get_settings",return_value=Mock(admin_token="dummy",admin_sig_window_seconds=60)):
+            self.assertEqual(client.get(path).status_code,403)
+            url = path + "/0"
+            signed = headers("POST",url + ":" + hashlib.sha256(body).hexdigest())
+            self.assertEqual(client.post(url,content=b"[]",headers=signed).status_code,403)
+            self.assertEqual(client.post(url,content=body,headers=signed).status_code,200)
+            self.assertEqual(client.post(url,content=body,headers=signed).status_code,409)
+            self.assertEqual(client.get(path,headers=headers("GET",path)).json()["schedule"],[self.window()])
+            self.assertNotIn("schedule",client.get("/privacy").json())

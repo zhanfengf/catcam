@@ -2,6 +2,10 @@
 import asyncio
 import json
 import time
+import logging
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import WebSocket, WebSocketDisconnect
@@ -21,15 +25,73 @@ _state = {"revision": 0, "closed": [], "changed": {}}
 _sessions = {key: set() for key, _, _ in CAMERAS.values()}
 
 
+HK = ZoneInfo("Asia/Hong_Kong")
+_CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+
+
+def validate_schedule(rows):
+    if not isinstance(rows, list):
+        raise ValueError("Expected a list")
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"camera", "days", "start", "end", "enabled"}:
+            raise ValueError("Invalid window")
+        if row["camera"] not in (*_sessions, "all") or type(row["enabled"]) is not bool:
+            raise ValueError("Invalid camera or switch")
+        days = row["days"]
+        if not isinstance(days, list) or not days or any(type(d) is not int or not 0 <= d <= 6 for d in days):
+            raise ValueError("Invalid weekdays")
+        if len(set(days)) != len(days) or row["start"] == row["end"] or not all(
+                isinstance(row[k], str) and _CLOCK.fullmatch(row[k]) for k in ("start", "end")):
+            raise ValueError("Invalid time range")
+    return rows
+
+
+def active_cameras(rows, at):
+    local = at.astimezone(HK)
+    day, clock = local.weekday(), local.strftime("%H:%M")
+    active = set()
+    for row in rows:
+        if not row["enabled"]:
+            continue
+        start, end = row["start"], row["end"]
+        # Overnight windows belong to the weekday on which they begin.
+        if start < end:
+            match = day in row["days"] and start <= clock < end
+        else:
+            match = ((day in row["days"] and clock >= start) or
+                     ((day - 1) % 7 in row["days"] and clock < end))
+        if match:
+            active.update(_sessions if row["camera"] == "all" else [row["camera"]])
+    return sorted(active)
+
+
+def current_auto():
+    rows = _state.get("schedule", [])
+    return active_cameras(rows, datetime.now(HK)) if rows else []
+
+
+def admin_snapshot():
+    return {"revision": _state["revision"], "manual": _state["closed"],
+            "automatic": _state.get("automatic", []), "schedule": _state.get("schedule", [])}
+
+
 def load():
     global _state
     _state = json.loads(db._get_state(KEY, '{"revision":0,"closed":[],"changed":{}}'))
     if not isinstance(_state["closed"], list) or not set(_state["closed"]) <= _sessions.keys():
         raise ValueError("Invalid camera privacy state")
+    validate_schedule(_state.get("schedule", []))
+
+
+def _covers(keys, key):
+    return key in keys or (key == "sidecam" and "peanut" in keys)
 
 
 def blocked(key):
-    return key in _state["closed"] or (key == "sidecam" and "peanut" in _state["closed"])
+    # Close at the boundary even before the timer wakes. Reopen only after
+    # reconciliation has stamped the end of privacy for the recorder.
+    return any(_covers(keys, key) for keys in
+               (_state["closed"], _state.get("automatic", []), current_auto()))
 
 
 def snapshot():
@@ -65,16 +127,47 @@ def changed(key):
 
 
 async def update(key, close):
-    global _state
-    from . import buffer
     targets = list(_sessions) if key == "all" else [key]
     closed = set(_state["closed"])
+    if close:
+        closed.update(targets)
+    else:
+        closed.difference_update(targets)
+    await _apply(sorted(closed), _state.get("schedule", []))
+
+
+async def reconcile():
+    if current_auto() != _state.get("automatic", []):
+        await _apply(_state["closed"], _state["schedule"])
+
+
+async def run_schedule(lock):
+    while True:
+        await asyncio.sleep(0.5)
+        try:
+            if current_auto() != _state.get("automatic", []):
+                async with lock:
+                    await reconcile()
+        except Exception:
+            logging.getLogger(__name__).exception("Privacy transition failed; will retry")
+            await asyncio.sleep(1)
+
+
+async def save_schedule(rows):
+    await _apply(_state["closed"], validate_schedule(rows))
+
+
+async def _apply(manual, rows):
+    global _state
+    from . import buffer
+    automatic = active_cameras(rows, datetime.now(HK))
+    previous = _state["closed"] + _state.get("automatic", [])
     stamps = dict(_state["changed"])
-    for target in targets:
-        if close != (target in closed):
-            (closed.add if close else closed.discard)(target)
-            stamps[target] = time.time()
-    new = dict(revision=_state["revision"] + 1, closed=sorted(closed), changed=stamps)
+    for key in _sessions:
+        if _covers(previous, key) != _covers(manual + automatic, key):
+            stamps[key] = time.time()
+    new = dict(revision=_state["revision"] + 1, closed=manual, changed=stamps,
+               schedule=rows, automatic=automatic)
     db._set_state(KEY, json.dumps(new))
     _state = new
     tasks = []

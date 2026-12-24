@@ -122,8 +122,8 @@ export async function adminWetFood(token, petId = 'roll_roll') {
   return { httpOk: r.ok, status: r.status, data };
 }
 
-async function signedAdminRequest(token, method, path, body) {
-  const { timestamp, signature } = await signAdminRequest(token, method, path);
+async function signedAdminRequest(token, method, path, body, signedPath = path) {
+  const { timestamp, signature } = await signAdminRequest(token, method, signedPath);
   const r = await fetch(`${API_BASE}${path}`, {
     method,
     headers: {
@@ -339,3 +339,14 @@ export async function cameraPrivacy() {
 
 export const setCameraPrivacy = (token, key, close, revision) =>
   signedAdminRequest(token, 'POST', `/admin/privacy/${key}/${close ? 'close' : 'open'}/${revision}`);
+
+export const getPrivacySchedule = token =>
+  signedAdminRequest(token, 'GET', '/admin/privacy/schedule');
+
+export async function savePrivacySchedule(token, revision, rows) {
+  const path = `/admin/privacy/schedule/${revision}`;
+  const bytes = new TextEncoder().encode(JSON.stringify(rows));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const hash = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+  return signedAdminRequest(token, 'POST', path, rows, path + ':' + hash);
+}

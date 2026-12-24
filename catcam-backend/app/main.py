@@ -27,9 +27,21 @@ _feed_lock = asyncio.Lock()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    s = get_settings()
-    db.init_db(s.db_path)
+    db.init_db(get_settings().db_path)
     privacy.load()
+    await privacy.reconcile()
+    timer = asyncio.create_task(privacy.run_schedule(_feed_lock))
+    try:
+        async with services(app):
+            yield
+    finally:
+        timer.cancel()
+        await asyncio.gather(timer, return_exceptions=True)
+
+
+@asynccontextmanager
+async def services(app: FastAPI):
+    s = get_settings()
     if s.preview_mode:
         # Preview only runs the scheduler against its isolated DB. It never
         # starts HA polling, video capture, recovery, highlights or Telegram.
@@ -103,6 +115,29 @@ async def privacy_status():
     return JSONResponse(await privacy.public_snapshot(), headers={"Cache-Control": "no-store"})
 
 
+@app.get("/admin/privacy/schedule")
+@app.post("/admin/privacy/schedule/{revision}")
+async def privacy_schedule(request: Request, revision: int | None = None):
+    raw = await request.body() if request.method == "POST" else b""
+    signed_path = request.url.path
+    if request.method == "POST":
+        signed_path += ":" + hashlib.sha256(raw).hexdigest()
+    if not verify_admin_signature(request.method, signed_path,
+                                  request.headers.get("x-admin-timestamp", ""),
+                                  request.headers.get("x-admin-signature", "")):
+        return JSONResponse({"reason": "unauthorized"}, status_code=403)
+    if request.method == "POST":
+        try:
+            rows = privacy.validate_schedule(await request.json())
+        except ValueError:
+            return JSONResponse({"reason": "invalid"}, status_code=422)
+        async with _feed_lock:
+            if revision != privacy.snapshot()["revision"]:
+                return JSONResponse({"reason": "stale"}, status_code=409)
+            await privacy.save_schedule(rows)
+    return JSONResponse({"ok": True, **privacy.admin_snapshot()}, headers={"Cache-Control": "no-store"})
+
+
 @app.post("/admin/privacy/{camera}/{action}/{revision}")
 async def change_privacy(request: Request, camera: str, action: str, revision: int):
     if not verify_admin_signature("POST", request.url.path,
@@ -112,7 +147,7 @@ async def change_privacy(request: Request, camera: str, action: str, revision: i
     if camera not in ("roll_roll", "peanut", "sidecam", "all") or action not in ("close", "open"):
         return JSONResponse({"reason": "invalid"}, status_code=400)
     async with _feed_lock:
-        if revision != privacy.snapshot()["revision"] or (camera == "sidecam" and privacy.blocked("peanut")):
+        if revision != privacy.snapshot()["revision"]:
             return JSONResponse({"reason": "stale"}, status_code=409)
         await privacy.update(camera, action == "close")
         return {"ok": True, **privacy.snapshot()}

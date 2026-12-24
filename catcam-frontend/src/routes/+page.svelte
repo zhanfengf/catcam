@@ -1330,14 +1330,14 @@
 
   async function changePrivacy(key, close, name) {
     if (!privacy || privacyBusy) return;
-    if (!close && !confirm(lang === 'zh' ? '確認恢復公開直播？ ' + name : 'Resume public video? ' + name)) return;
+    if (!close && !confirm(lang === 'zh' ? '解除手動私隱？如無其他保護，鏡頭將公開直播。' + name : 'Remove manual privacy? Video will resume unless another lock applies. ' + name)) return;
     privacyBusy = true;
     try {
       const {httpOk, data} = await setCameraPrivacy(adminToken,key,close,privacy.revision);
       if (!httpOk || !data.ok) throw Error();
       await syncPrivacy();
       if (!privacy || privacy.revision !== data.revision) throw Error();
-      showToast('ok', name + (close ? (lang === 'zh' ? ' 已開啟私隱模式' : ' hidden') : (lang === 'zh' ? ' 已解除私隱模式' : ' resumed')));
+      showToast('ok', name + (close ? (lang === 'zh' ? ' 已開啟私隱模式' : ' hidden') : (lang === 'zh' ? ' 已解除手動私隱' : ' manual lock removed')));
     } catch {
       showToast('err', lang === 'zh' ? '未能確認私隱狀態，請重新檢查' : 'Privacy unconfirmed. Check again.');
       await syncPrivacy();
@@ -1652,17 +1652,17 @@
       </div>
     </aside>
     {#if adminToken}
-      <PrivacyControls preview={status?.preview_mode} state={privacy} {lang} busy={privacyBusy} change={changePrivacy} {selectedPet} />
+      <div class:unavailable={onlineCount === null} class="stat online-stat overview-online" role="status" aria-live="polite">
+        <span class:unavailable={onlineCount === null} class="online-dot" aria-hidden="true"></span>
+        <span>{t.onlineVisitors} {onlineCount === null ? '—' : onlineCount} {t.onlineUnit}</span>
+      </div>
+      <PrivacyControls token={adminToken} refresh={syncPrivacy} preview={status?.preview_mode} state={privacy} {lang} busy={privacyBusy} change={changePrivacy} {selectedPet} />
       <div class="overview-admin-grid">
         <OverviewAdminPanel pet="peanut" token={adminToken} status={overviewStatus.peanut} {t} revision={overviewAdminRevision} onRefresh={() => Promise.all([refresh(), loadActivity()])} onToast={showToast} onLock={lockAdmin} />
         <OverviewAdminPanel pet="roll_roll" token={adminToken} status={overviewStatus.roll_roll} {t} revision={overviewAdminRevision} onRefresh={() => Promise.all([refresh(), loadActivity()])} onToast={showToast} onLock={lockAdmin} />
       </div>
       <section class="admin-panel overview-global-admin" aria-label={t.siteSettings}>
         <h2>{t.siteSettings}</h2>
-        <div class:unavailable={onlineCount === null} class="stat online-stat" role="status" aria-live="polite">
-          <span class:unavailable={onlineCount === null} class="online-dot" aria-hidden="true"></span>
-          <span>{t.onlineVisitors} {onlineCount === null ? '—' : onlineCount} {t.onlineUnit}</span>
-        </div>
         <div class="overview-global-grid">
           <div class="history">
             <div class="history-head"><div class="history-title">{t.announcementSectionTitle}</div></div>
@@ -1811,7 +1811,7 @@
 
   {#if adminToken && selectedPet !== null}
     <section class="admin-panel">
-      <PrivacyControls preview={status?.preview_mode} state={privacy} {lang} busy={privacyBusy} change={changePrivacy} {selectedPet} />
+      <PrivacyControls token={adminToken} refresh={syncPrivacy} preview={status?.preview_mode} state={privacy} {lang} busy={privacyBusy} change={changePrivacy} {selectedPet} />
       <h2>{selectedPet === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs} · Admin</h2>
       <div class="admin-stats">
         <div class:unavailable={onlineCount === null} class="stat online-stat" role="status" aria-live="polite">
@@ -2754,6 +2754,7 @@
     width: 100%;
     margin-top: 12px;
   }
+  .overview-online { width: fit-content; margin: 12px auto 0; }
   .overview-activity .activity-feed {
     max-height: 340px;
   }

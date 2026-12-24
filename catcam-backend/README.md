@@ -27,7 +27,7 @@
 
 `PREVIEW_MODE=true` 專供 Preview 環境。服務使用獨立工作目錄、port
 `8081` 及 SQLite，並在 systemd 明確覆寫 `HA_URL`、`HA_TOKEN`、Telegram token
-為空。lifespan 只啟動自動餵食 scheduler，不會啟動 HA polling、buffer、recorder、
+為空。lifespan 會啟動自動私隱、罐頭預約與自動餵食排程，不會啟動 HA polling、buffer、recorder、
 highlights、feedwatch 或 streamwatch。
 
 Preview 的 `/feed`、`/pets/peanut/feed`、`/admin/feed`、`/admin/feed-test` 和 scheduler 會直接在 Preview
@@ -290,6 +290,15 @@ UTC。因此啟動 buffer ffmpeg subprocess 時，必須明確傳入 `TZ=Asia/Ho
 `segments_covering()`／`_cleanup_old()` 以香港時間解析檔名時，會把檔案看成落後約
 8 小時；所有片段立即被判定早於 `buffer_window_seconds`，在 5 秒內被刪除，令
 buffer 無論運行多久都只剩一個近乎空白的檔案。
+
+## 自動私隱模式
+
+Admin 可新增多個每週重複時段，分別套用至樓上連小鏡頭、只限小鏡頭、樓下或全部。使用香港時間，按開始日選星期（星期一為 0，星期日為 6）。例如星期五 23:00 至 07:00 包含星期五 23:00，於星期六 07:00 結束。開始和結束不能相同。
+
+- 手動鎖與自動時段獨立。只要仍有手動鎖或任何適用時段，鏡頭就保持黑屏。解除手動鎖不會跳過時段。修改或停用時段會即時重新判斷。
+- 主鏡頭鎖定會沿用私隱模式規則，暫停該層的訪客餵食、直播和新錄影。只鎖小鏡頭不影響樓上主鏡頭。Preview 不控制正式版，亦不可解除正式版封鎖。
+- SQLite 的 `state` 表以 `camera_privacy_v1` 為鍵，保留手動清單、時段、上次生效的自動清單及版本。啟動時先核對當前時段，之後由後端定時核對，無需 Admin 開着網頁。
+- 公開 `GET /privacy` 不提供作息資料。Admin 使用簽署的 `GET /admin/privacy/schedule` 及 `POST /admin/privacy/schedule/{revision}`，後者簽署時在路徑後附加冒號和原始請求內容的 SHA-256 十六進位摘要。舊版本儲存會收到 HTTP 409，須重新讀取核對。
 
 ## 每週精華影片
 
