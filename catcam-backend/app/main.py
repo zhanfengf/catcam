@@ -846,18 +846,21 @@ async def admin_history(request: Request):
     return {"ok": True, "petkit_log": petkit_log}
 
 
+def _public_activity(pet_id: str):
+    events = db.get_feed_events(day_start(now()), pet_id)
+    for event in events:
+        event["clip_pending"] = not event["clip"] and recorder.clip_pending(pet_id, event["fed_at"])
+    return {"ok": True, "events": events}
+
+
 @app.get("/activity")
 async def activity():
-    # today's feed events for the public two-phase activity feed: each row is
-    # a real dispense with `clip` NULL until its recording finishes ~1 min
-    # later. the frontend expands each into a "fed" line (at fed_at) and, once
-    # present, a "clip ready" line (at clip_ready_at)
-    return {"ok": True, "events": db.get_feed_events(day_start(now()), "roll_roll")}
+    return _public_activity("roll_roll")
 
 
 @app.get("/pets/peanut/activity")
 async def peanut_activity():
-    return {"ok": True, "events": db.get_feed_events(day_start(now()), "peanut")}
+    return _public_activity("peanut")
 
 
 @app.get("/pets/peanut/recordings")

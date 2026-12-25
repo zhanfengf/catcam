@@ -820,13 +820,12 @@
   // to bottom; the feed auto-scrolls to the newest at the bottom
   $: activityLines = (activity || [])
     .flatMap((e) => {
-      // "錄影整緊…" only while the clip hasn't landed — once it has, the
-      // separate "clip ready" line carries the link and the fed line is plain
+      // Missing clips also include private, failed and skipped recordings.
       const lines = [{
         id: e.id,
         kind: 'fed',
         at: e.fed_at,
-        pending: !e.clip && e.source !== 'admin_wet_food',
+        pending: !e.clip && e.clip_pending === true,
         source: e.source,
         note: e.note,
         pet_id: e.pet_id,

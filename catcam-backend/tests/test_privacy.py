@@ -72,6 +72,35 @@ class CameraPrivacyTests(unittest.IsolatedAsyncioTestCase):
             await recorder._record_clip(datetime.now(timezone.utc))
             self.assertFalse(list(Path(self.tmp.name).rglob("*.mp4")))
 
+    async def test_activity_pending_only_during_real_capture(self):
+        when = main.now()
+        for pet in ("peanut", "roll_roll"):
+            db.add_feed_event(when, source="admin", pet_id=pet)
+
+        def pending(pet):
+            return main._public_activity(pet)["events"][0]["clip_pending"]
+
+        async def capture(at, pet, candidate, settings, stamp):
+            self.assertTrue(pending("peanut"))
+            self.assertFalse(pending("roll_roll"))
+            await privacy.update("peanut", True)
+            self.assertFalse(pending("peanut"))
+            await privacy.update("peanut", False)
+            self.assertFalse(pending("peanut"))
+            raise OSError("capture interrupted")
+
+        with patch.object(recorder, "_capture", side_effect=capture) as job, \
+             patch.object(recorder, "recordings_dir", return_value=Path(self.tmp.name)), \
+             patch.object(recorder, "get_settings", return_value=Mock(pre_roll_seconds=10)):
+            self.assertFalse(pending("peanut"))
+            with self.assertRaises(OSError):
+                await recorder._record_clip(when, pet_id="peanut")
+            self.assertNotIn(("peanut", when.isoformat()), recorder._capturing)
+            await privacy.update("peanut", True)
+            await recorder._record_clip(when, pet_id="peanut")
+            job.assert_awaited_once()
+            self.assertFalse(pending("peanut"))
+
     async def test_preview_cannot_reopen_live_camera(self):
         await privacy.update("roll_roll", True)
         live = dict(revision=8, peanut=True, sidecam=True, roll_roll=False)

@@ -22,6 +22,13 @@ _POLL_SECONDS = 10
 FILENAME_FMT = "%Y-%m-%d_%H%M%S"
 
 _tasks: dict[str, asyncio.Task] = {}
+# Capture jobs are local to this worker and never survive a restart.
+_capturing: dict[tuple[str, str], float] = {}
+
+
+def clip_pending(pet_id: str, fed_at: str) -> bool:
+    stamp = _capturing.get((pet_id, fed_at))
+    return stamp is not None and not privacy.blocked(pet_id) and privacy.changed(pet_id) == stamp
 
 
 def recordings_dir(pet_id: str = "roll_roll") -> Path:
@@ -92,7 +99,12 @@ async def _record_clip(
     if not privacy.blocked(pet_id) and when.timestamp() - s.pre_roll_seconds > stamp:
         with TemporaryDirectory(dir=final_path.parent) as stage:
             candidate = Path(stage) / final_path.name
-            await _capture(when, pet_id, candidate, s, stamp)
+            key = (pet_id, when.isoformat())
+            _capturing[key] = stamp
+            try:
+                await _capture(when, pet_id, candidate, s, stamp)
+            finally:
+                _capturing.pop(key, None)
             if candidate.exists() and not privacy.blocked(pet_id) and privacy.changed(pet_id) == stamp:
                 candidate.replace(final_path)
 
