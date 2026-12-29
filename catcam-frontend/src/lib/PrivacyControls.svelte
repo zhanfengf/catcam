@@ -128,7 +128,7 @@
   {/if}
 </section>
 <style>
-  section { min-width:0; padding:14px; background:#fff; border:1px solid var(--line); border-radius:14px; margin:12px 0; }
+  section { width:100%; min-width:0; padding:14px; background:#fff; border:1px solid var(--line); border-radius:14px; margin:12px 0; }
   p { margin:6px 0 12px; font-size:14px; }
   .locks,.actions,.times,.days { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); }
   .locks { grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr)); }

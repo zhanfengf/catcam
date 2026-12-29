@@ -2738,7 +2738,9 @@
     .live-main {
       flex: 1;
     }
-    .activity {
+    .live-layout > .activity {
+      /* The video and hint set the row height. Scroll long histories inside it. */
+      contain: size;
       width: 320px;
       flex-shrink: 0;
     }
