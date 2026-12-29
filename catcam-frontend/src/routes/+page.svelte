@@ -821,6 +821,7 @@
   $: activityLines = (activity || [])
     .flatMap((e) => {
       // Missing clips also include private, failed and skipped recordings.
+      const eaters = e.eaters?.length ? e.eaters : [e.pet_id];
       const lines = [{
         id: e.id,
         kind: 'fed',
@@ -829,11 +830,11 @@
         source: e.source,
         note: e.note,
         pet_id: e.pet_id,
-        eaters: e.eaters || [e.pet_id],
+        eaters,
         eater_basis: e.eater_basis || 'default'
       }];
       if (e.clip) {
-        lines.push({ id: e.id, kind: 'clip', at: e.clip_ready_at || e.fed_at, clip: e.clip, pet_id: e.pet_id });
+        lines.push({ id: e.id, kind: 'clip', at: e.clip_ready_at || e.fed_at, clip: e.clip, pet_id: e.pet_id, eaters });
       }
       return lines;
     })
@@ -938,8 +939,8 @@
   }
 
   const eaterPets = ['roll_roll', 'peanut'];
-  function eaterNames(ids) {
-    return (ids || []).map((id) => id === 'peanut' ? t.petPeanut : id === 'roll_roll' ? t.petRoll : id).join('＋');
+  function eaterNames(ids, labels = t) {
+    return (ids || []).map((id) => id === 'peanut' ? labels.petPeanut : id === 'roll_roll' ? labels.petRoll : id).join('＋');
   }
   function sameEaters(a, b) {
     return JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
@@ -1618,6 +1619,7 @@
                 <div class="activity-item-head">
                   <span class="activity-time">{formatRecordingTime(line.at)}</span>
                   <span class="activity-camera">{line.pet_id === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs}</span>
+                  <span class="activity-eater">{eaterNames(line.eaters, t)}</span>
                   <span class="activity-who">{t.activitySystem}</span>
                 </div>
                 <div class="activity-item-body">
@@ -1629,6 +1631,7 @@
                 <div class="activity-item-head">
                   <span class="activity-time">{formatRecordingTime(line.at)}</span>
                   <span class="activity-camera">{line.pet_id === 'peanut' ? t.cameraUpstairs : t.cameraDownstairs}</span>
+                  <span class="activity-eater">{eaterNames(line.eaters, t)}</span>
                   <span class="activity-who">{t.activitySystem}</span>
                 </div>
                 <div class="activity-item-body">
@@ -1774,6 +1777,7 @@
               <button class="activity-item" on:click={() => (playingClip = line.clip)}>
                 <div class="activity-item-head">
                   <span class="activity-time">{formatRecordingTime(line.at)}</span>
+                  <span class="activity-eater">{eaterNames(line.eaters, t)}</span>
                   <span class="activity-who">{t.activitySystem}</span>
                 </div>
                 <div class="activity-item-body">
@@ -1784,6 +1788,7 @@
               <div class="activity-item is-fed">
                 <div class="activity-item-head">
                   <span class="activity-time">{formatRecordingTime(line.at)}</span>
+                  <span class="activity-eater">{eaterNames(line.eaters, t)}</span>
                   <span class="activity-who">{t.activitySystem}</span>
                 </div>
                 <div class="activity-item-body">
@@ -2757,13 +2762,19 @@
   .overview-activity .activity-feed {
     max-height: 340px;
   }
-  .activity-camera {
+  .activity-camera, .activity-eater {
     padding: 2px 7px;
     border-radius: 999px;
     background: var(--accent-tint-light);
     color: var(--accent-strong);
     font-size: 11px;
     font-weight: 700;
+  }
+  .activity-eater {
+    color: var(--text);
+    background: var(--card-solid);
+    box-shadow: inset 0 0 0 1px var(--line);
+    overflow-wrap: anywhere;
   }
   .activity-head {
     display: flex;
@@ -2811,8 +2822,9 @@
   }
   .activity-item-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
+    gap: 4px 6px;
     margin-bottom: 3px;
   }
   .activity-time {

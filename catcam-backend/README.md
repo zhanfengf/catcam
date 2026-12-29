@@ -353,6 +353,16 @@ ffmpeg 會持續寫出包含數據的約 5 秒片段；`stream_online()` 只需�
 `stream_recover_cooldown_seconds`（預設 300 秒）才可再次嘗試，避免真正雲端
 故障時不斷轟炸。設定 `stream_auto_recover=false` 可只保留偵測，不自動修復。
 
+### 樓下第三階段與結果監察
+
+正式環境可設定 `DOWNSTAIRS_CAMERA_RECOVERY=true` 啟用，預設關閉。只操作樓下 `switch.zhi_ma_guan_jia_camera`。樓上、旁邊鏡頭及 Preview 不會執行這個開關動作。
+
+- 第二階段送出重啟要求後等 90 秒。相同斷流仍持續、私隱狀態未變、鏡頭確認開啟時才關閉，等 15 秒後開返。關閉指令逾時亦會嘗試開返。
+- 先在 SQLite `state.camera_recovery_roll_roll_v1` 記下待補開狀態。開啟未確認會重試，服務重啟後仍可補開。私隱期間暫緩補開。
+- 每 15 秒檢查有效影片片段，記錄首次收到畫面的秒數及 180 秒後的在線狀態。私隱介入會另行標記。期間暫停下一輪樓下軟件修復，樓上共用的 PETKIT 整合仍可能因樓上斷流而重新載入。
+- 同一輪最多關閉一次。連續 5 分鐘有畫面才解除鎖定，兩次關閉最少相隔 1 小時。原有 Telegram 斷流和恢復通知繼續運作。
+- 查看歷次結果可執行 `journalctl -u catcam --grep='roll_roll stage3'`。最新結果保留在上述 SQLite 鍵。畫面恢復時間只代表觀察結果，不能證明恢復原因。
+
 **毋須 sudo 重啟 go2rtc：** CT 沒有 `sudo`。後端以非特權 `catcam` user 運行，
 只會 `touch` 對應鏡頭、自己擁有的 trigger file；由 root 運行的 systemd **path unit**
 監察檔案並執行 `systemctl restart go2rtc`（樓下）或

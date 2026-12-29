@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     stream_recover_after_seconds: int = 75
     stream_recover_cooldown_seconds: int = 300
     stream_auto_recover: bool = True
+    downstairs_camera_recovery: bool = False
     # touched by the backend to ask a root systemd path unit to restart go2rtc
     # (this CT has no sudo); see deploy/go2rtc-restart.{path,service}
     go2rtc_restart_trigger: str = "./go2rtc-restart.trigger"

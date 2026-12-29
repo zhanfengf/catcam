@@ -3,7 +3,7 @@ import logging
 import time
 from dataclasses import dataclass
 
-from . import buffer, ha, notify
+from . import buffer, ha, notify, camera_recovery as camera
 from .config import get_settings
 from .scheduling import now as hong_kong_now
 
@@ -21,6 +21,7 @@ class WatchState:
 
 _states = {pet_id: WatchState() for pet_id in ("roll_roll", "peanut")}
 _task: asyncio.Task | None = None
+_monitor: asyncio.Task | None = None
 _bg: set[asyncio.Task] = set()
 _reload_lock = asyncio.Lock()
 _last_petkit_reload: float | None = None
@@ -75,6 +76,9 @@ def _restart_go2rtc(pet_id: str) -> bool:
 async def _recover(pet_id: str) -> None:
     """Refresh the shared HA session, then restart only this camera's bridge."""
     global _last_petkit_reload
+    from . import privacy
+    outage = _states[pet_id].down_since
+    stamp = privacy.changed(pet_id)
     async with _reload_lock:
         elapsed_at = time.monotonic()
         if (_last_petkit_reload is None or
@@ -87,12 +91,52 @@ async def _recover(pet_id: str) -> None:
             else:
                 _last_petkit_reload = time.monotonic()
     await asyncio.sleep(25)
-    from . import privacy
     if privacy.blocked(pet_id) or buffer.stream_online(pet_id):
         log.info("%s stream recovered after PetKit reload; bridge restart skipped", pet_id)
         return
     ok = _restart_go2rtc(pet_id)
     log.info("%s auto-recovery go2rtc restart requested ok=%s", pet_id, ok)
+
+    if (ok and pet_id == camera.PET and outage is not None
+            and get_settings().downstairs_camera_recovery):
+        await asyncio.sleep(camera.BRIDGE_GRACE)
+        async with _reload_lock:
+            await camera.cycle(lambda: _states[pet_id].down_since == outage
+                               and privacy.changed(pet_id) == stamp)
+
+
+async def _monitor_camera():
+    """Run independently of both stream checks, including after service restart."""
+    from . import privacy
+    stable_since = None
+    last_retry = None
+    while True:
+        try:
+            record = camera.load()
+            if record.get("locked"):
+                private = privacy.blocked(camera.PET)
+                online = not private and buffer.stream_online(camera.PET)
+                tick = time.monotonic()
+                if record.get("restore_pending"):
+                    stable_since = None
+                    if (not private and not _reload_lock.locked()
+                            and (last_retry is None or tick - last_retry >= 60)):
+                        async with _reload_lock:
+                            last_retry = tick
+                            await camera.restore(record)
+                else:
+                    camera.observe(record, online)
+                    if not online:
+                        stable_since = None
+                    elif stable_since is None:
+                        stable_since = tick
+                    elif tick - stable_since >= 300:
+                        record["locked"] = False
+                        camera._save(record, record["step"])
+                        stable_since = None
+        except Exception:
+            log.exception("roll_roll stage3 monitor failed")
+        await asyncio.sleep(_CHECK_SECONDS)
 
 
 async def _check_one(pet_id: str) -> None:
@@ -127,6 +171,10 @@ async def _check_one(pet_id: str) -> None:
         _push(notify.format_owner_message(
             "🔴 直播中斷", hong_kong_now(), pet_id, details,
         ))
+    # Leave the full observation window free of another downstairs repair.
+    if (pet_id == camera.PET and getattr(s, "downstairs_camera_recovery", False)
+            and camera.load().get("step") == "monitoring"):
+        return
     if (s.stream_auto_recover
             and down_for >= s.stream_recover_after_seconds
             and (state.last_recover is None or
@@ -146,10 +194,17 @@ async def _loop() -> None:
 
 
 def start() -> None:
-    global _task
+    global _task, _monitor
     _task = asyncio.create_task(_loop())
+    enabled = get_settings().downstairs_camera_recovery
+    log.info("roll_roll stage3 enabled=%s, grace=%ss observe=%ss", enabled,
+             camera.BRIDGE_GRACE, camera.OBSERVE)
+    if enabled or camera.load().get("locked"):
+        _monitor = asyncio.create_task(_monitor_camera())
 
 
 def stop() -> None:
     if _task:
         _task.cancel()
+    if _monitor:
+        _monitor.cancel()
