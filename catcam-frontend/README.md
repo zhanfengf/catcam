@@ -40,11 +40,9 @@ Admin 可標記一隻或多隻貓；包含罐罐，不重複計錄影完成提�
 
 ## 背景音樂
 
-正式版及 Preview 背景音樂的原始母檔是 `static/music/City_winter.ogg`（Vorbis，113.98 秒）；
-播放 `static/music/city-winter-10-percent.mp3`，音訊本身已衰減至原始振幅的
-10%（約 −20 dB）。舊夏天曲目已從專案及目前網站目錄移走；
-`Warm_Memory.ogg`、`warm-memory.mp3` 及
-`warm-memory-10-percent.mp3` 保留作回復參考。日後調整音量應從原始 OGG
+平日使用 `static/music/Warm_Memory.ogg` 製作的 `warm-memory-10-percent.mp3`，
+聖誕期間使用 `City_winter.ogg` 製作的 `city-winter-10-percent.mp3`。
+兩者均已衰減至原始振幅的 10%（約 −20 dB）。日後調整音量應從原始 OGG
 重新製作，避免重複壓低。iPhone Safari 不支援以 JavaScript
 調整 `<audio>.volume`，所以音量直接處理在 MP3 檔案內，唔再依賴瀏覽器。
 頁面載入後即嘗試循環播放；背景音樂使用獨立 `<audio>`，不等待直播畫面連接。
@@ -96,8 +94,7 @@ Open Graph／Twitter 預覽圖為 `social-card-cats.jpg`（1200×630）；瀏覽
 正式版與 Preview 的雙鏡頭及單鏡頭頁面均已加入聖誕主題：`City_winter` 音樂、輕微六角雪花、
 以 `#DB1A1A` 為主的紅色漸變按鈕、白色／淡紅背景和啡紅文字。雪花使用純 CSS
 動畫，不接收點擊；手機減半為 12 朵，系統開啟「減少動態效果」時隱藏。
-2026-12-31 00:00 HKT 起，畫面會回復平日配色、停雪，音樂轉回 `Warm_Memory`。
-正式版已於 2026-12-22 部署；節後自動回復的時間判斷已在 Preview 模擬驗證，實際到期結果仍待核對。
+正式版於 2026-12-30 提早回復平日配色、停雪及播放 `Warm_Memory`。Preview 沿用原排程，於 2026-12-31 00:00 HKT 切換。
 
 「餵食錄影」視窗同時讀取樓上及樓下各自的 `/recordings` API，按錄影時間合併，
 並以「鏡頭」欄標示來源；其中一部暫時讀取失敗時仍顯示另一部的錄影。

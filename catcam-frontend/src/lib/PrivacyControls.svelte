@@ -141,7 +141,7 @@
     background:var(--ok-tint); color:var(--ok); opacity:1;
   }
   .days button[aria-pressed=true] {
-    background:#db1a1a; border-color:#db1a1a; color:#fff; opacity:1;
+    background:var(--accent); border-color:var(--accent); color:var(--on-accent); opacity:1;
   }
   .lit .lamp { background:#159b50; box-shadow:0 0 0 3px #159b5026,0 0 8px #159b5066; }
   .actions button { background:var(--bg-soft); }

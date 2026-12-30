@@ -8,6 +8,7 @@
   --text: #001f1f;
   --text-dim: #455252;
   --accent: #38d4a0;
+  --on-accent: var(--text);
   --accent-strong: #06c988;
   --mint: #cdface;
   --pill-green: #366625;
@@ -52,6 +53,7 @@
   --text: #6b2b25;
   --text-dim: #80534d;
   --accent: #db1a1a;
+  --on-accent: #fff;
   --accent-strong: #a61010;
   --mint: #ffe3e3;
   --pill-green: #921515;
